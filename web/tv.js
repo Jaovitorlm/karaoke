@@ -21,10 +21,11 @@
   stage.emptyText = "Esta música está sem letra";
 
   var st = {
-    songs: [], list: [], genre: null, sel: 0, unlocked: false,   // list = músicas da aba de gênero atual phase: "home",   // home | loading | intro | playing
+    songs: [], list: [], genre: null, sel: 0, unlocked: false,   // list = músicas da aba de gênero atual
+    phase: "home",                                         // home | loading | intro | playing | score
     song: null, mix: "guide", want: false,               // want: deveria estar tocando?
     delay: store("tvDelay") || 0,                          // atraso do som desta TV/caixa (s)
-    introTimer: 0, pending: null
+    introTimer: 0, scoreTimer: 0, pending: null
   };
 
   /* ---------------------------------- relógio ---------------------------------- */
@@ -70,7 +71,7 @@
         : s.status === "ready" ? "Sem letra ainda" : K.describe(s);
       return '<li data-i="' + i + '" class="' + (i === st.sel ? "sel " : "") + (playable(s) ? "" : "busy") +
         '"><img src="' + K.esc(thumb(s)) + '" alt=""><div class="txt"><div class="t">' + K.esc(titleOf(s)) +
-        '</div><div class="s">' + K.esc(sub) + "</div></div></li>";
+        '</div><div class="s"' + (K.ACTIVE.indexOf(s.status) >= 0 ? ' data-prog="' + K.esc(s.id) + '"' : "") + ">" + K.esc(sub) + "</div></div></li>";
     }).join("") : '<li class="empty">Nenhuma música ainda. Leia o QR code e adicione a primeira!</li>';
     var el = $("#songs .sel");
     if (el && el.scrollIntoView) el.scrollIntoView(false);
@@ -129,6 +130,7 @@
     if (!song) return;
     if (!playable(song)) return toast(song.status === "ready" ? "Essa música está sem letra" : "Essa música ainda não está pronta");
     if (!st.unlocked) { st.pending = song; return; }
+    hideScore();
     clearInterval(st.introTimer);
     audio.pause();
     st.song = song;
@@ -197,6 +199,7 @@
   }
 
   function stop() {
+    hideScore();
     clearInterval(st.introTimer);
     audio.pause();
     audio.removeAttribute("src");
@@ -216,7 +219,41 @@
       if (s) open(s); else stop();
     }).catch(stop);
   }
-  audio.addEventListener("ended", advance);
+  audio.addEventListener("ended", showScore);
+
+  /* ----------------------------------- nota ----------------------------------- */
+  // A música terminou (cantaram até o fim): a nota sobe de 0 até o valor e fica uns segundos na
+  // tela; depois vem a próxima música. Pular ou parar no meio não mostra nota.
+  // POR ENQUANTO a nota é sorteada (sempre alta): a TV não ouve o cantor. Quando houver nota de
+  // verdade (microfone do celular ou ligado no PC), é só trocar o que pickScore() devolve.
+  var SCORE_COUNT_MS = 3500, SCORE_HOLD_MS = 4500;
+  function pickScore() { return 85 + Math.floor(Math.random() * 16); }      // 85 a 100
+  function scoreSay(n) { return n >= 98 ? "Perfeito!" : n >= 93 ? "Arrasou!" : n >= 89 ? "Mandou muito bem!" : "Mandou bem!"; }
+  function showScore() {
+    if (!st.song) return advance();
+    var song = st.song, target = pickScore(), t0 = Date.now(), box = $("#score"), num = $("#score-num");
+    st.phase = "score";
+    st.want = false;
+    report();
+    $("#score-title").textContent = titleOf(song);
+    $("#score-say").textContent = scoreSay(target);
+    num.textContent = "0";
+    box.className = "";
+    box.hidden = false;
+    function tick() {
+      if (st.phase !== "score" || st.song !== song) return;
+      var u = Math.min(1, (Date.now() - t0) / SCORE_COUNT_MS);
+      num.textContent = Math.round(target * (1 - Math.pow(1 - u, 3)));      // rápido no começo, freia no fim
+      if (u < 1) return requestAnimationFrame(tick);
+      box.className = "done";
+      st.scoreTimer = setTimeout(advance, SCORE_HOLD_MS);
+    }
+    requestAnimationFrame(tick);
+  }
+  function hideScore() {
+    clearTimeout(st.scoreTimer);
+    $("#score").hidden = true;
+  }
   audio.addEventListener("error", function () {
     if (!st.song || !audio.getAttribute("src")) return;
     toast("Não consegui carregar o áudio desta música");
@@ -239,6 +276,7 @@
       return toast("Atraso da letra: " + (st.delay > 0 ? "+" : "") + st.delay.toFixed(1) + " s");
     }
     if (!st.song) return;
+    if (st.phase === "score" && c !== "stop" && c !== "skip") return;      // a música já acabou
     if (c === "toggle") c = st.want ? "pause" : "play";
     if (c === "play") {
       if (st.phase === "intro") return startNow();
@@ -278,6 +316,15 @@
   }
   var soon = 0;
   function refreshSoon() { clearTimeout(soon); soon = setTimeout(refresh, 800); }
+  // Progresso: só troca o texto da música que andou (baixar a biblioteca a cada evento pesava).
+  function onProgress(ev) {
+    if (st.phase !== "home") return;
+    var s = st.songs.filter(function (x) { return x.id === ev.id; })[0];
+    var el = document.querySelector('[data-prog="' + ev.id + '"]');
+    if (!s || !el || s.status !== ev.status) return refreshSoon();
+    s.progress = ev.progress; s.eta = ev.eta; s.ahead = ev.ahead; s.mvsep = ev.mvsep;
+    el.textContent = K.describe(s);
+  }
 
   /* ---------------------------------- início ---------------------------------- */
   function unlock() {
@@ -308,6 +355,10 @@
       else if (ok) { e.preventDefault(); open(st.list[st.sel]); }
       return;
     }
+    if (st.phase === "score") {          // OK segue para a próxima; Voltar vai para a biblioteca
+      if (ok) { e.preventDefault(); advance(); } else if (back) { e.preventDefault(); stop(); }
+      return;
+    }
     if (ok || k === "MediaPlayPause") { e.preventDefault(); command({ cmd: "toggle" }); }
     else if (back || k === "MediaStop") { e.preventDefault(); stop(); }
     else if (k === "ArrowRight" || code === 39) command({ cmd: "seek", value: 10 });
@@ -320,7 +371,7 @@
   showHome();
   K.listen({
     status: refreshSoon, deleted: refreshSoon,
-    progress: function () { if (st.phase === "home") refreshSoon(); },
+    progress: onProgress,
     tv_cmd: command
   }, refresh);
   refresh();

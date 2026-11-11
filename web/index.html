@@ -3,23 +3,31 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Karaokê Local</title>
+  <title>Karaokê</title>
+  <meta name="theme-color" content="#120e1c">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Instrument+Sans:wght@400..700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <!-- ======================= BIBLIOTECA / BUSCA ======================= -->
   <section id="home" class="page">
-    <div class="brand-row">
-      <h1 class="brand">🎤 Karaokê</h1>
+    <header class="topbar">
+      <h1 class="wordmark"><i></i>Karaokê</h1>
+      <form id="search-form" class="search">
+        <input id="search-q" placeholder="Busque uma música ou artista, ou cole um link do YouTube" autocomplete="off" aria-label="Buscar música">
+        <button class="btn primary">Buscar</button>
+      </form>
       <div class="brand-actions">
-        <button id="open-qr" class="btn">📱 QR code</button>
-        <button id="open-settings" class="icon-btn" title="Configurações">⚙</button>
+        <button id="open-qr" class="btn">Celular e TV</button>
+        <button id="open-settings" class="icon-btn" title="Configurações" aria-label="Configurações"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
       </div>
-    </div>
+    </header>
 
     <div id="qr-modal" class="modal" hidden>
       <div class="modal-box qr-box" role="dialog" aria-modal="true" aria-labelledby="qr-title">
-        <h3 id="qr-title">📱 Entrar pelo celular</h3>
+        <h3 id="qr-title">Entrar pelo celular</h3>
         <p class="muted small">Quem ler o QR code escolhe uma música da biblioteca para cantar na TV, ou busca e adiciona uma nova.</p>
         <img id="qr-img" alt="QR code">
         <div id="qr-url" class="party-url"></div>
@@ -91,7 +99,7 @@
 
     <div id="settings-modal" class="modal" hidden>
       <div class="modal-box settings" role="dialog" aria-modal="true" aria-labelledby="settings-title">
-        <h3 id="settings-title">⚙ Configurações</h3>
+        <h3 id="settings-title">Configurações</h3>
         <div class="section-title">Processamento</div>
         <label class="field">
           <span>Método de separação</span>
@@ -116,13 +124,6 @@
       </div>
     </div>
 
-    <form id="search-form" class="search-card">
-      <label for="search-q" class="muted">Buscar música</label>
-      <div class="search">
-        <input id="search-q" placeholder="Digite o nome do artista ou música..." autocomplete="off">
-        <button class="btn primary">Buscar</button>
-      </div>
-    </form>
     <div id="search-modal" class="modal" hidden>
       <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="search-title">
         <h3 id="search-title">Resultados da busca</h3>
@@ -139,15 +140,15 @@
       </div>
     </div>
 
-    <h2>Biblioteca</h2>
+    <div class="shelf-head"><h2>Biblioteca</h2><span id="lib-count"></span></div>
     <div id="genre-tabs" class="genre-tabs"></div>
     <ul id="library" class="cards"></ul>
   </section>
 
   <!-- ======================= PLAYER ======================= -->
   <section id="player" class="page" hidden>
-    <button id="back" class="link">← voltar</button>
-    <div class="title-row">
+    <div class="player-head">
+      <button id="back" title="Voltar para a biblioteca" aria-label="Voltar para a biblioteca">←</button>
       <div>
         <h1 id="now-title"></h1>
         <div class="muted small"><span id="now-sub"></span> · <span id="align-status"></span></div>
@@ -172,62 +173,77 @@
     </div>
 
     <div id="dock">
+    <!-- transporte: tocar, tempo, forma de onda, tom e velocidade -->
+    <div id="timeline">
+      <button id="play" class="round" aria-label="Tocar ou pausar">▶</button>
+      <span id="time" class="mono">0:00 / 0:00</span>
+      <div id="wave"><canvas></canvas><div id="playhead"></div></div>
+      <label class="mini">Tom <select id="semitones" title="Transpor (semitons)"></select></label>
+      <label class="mini">Velocidade <select id="tempo" title="Velocidade"></select></label>
+      <details class="pop">
+        <summary class="chip">Aparência</summary>
+        <div class="pop-body">
+          <div class="opt-row"><span>Destaque da letra</span>
+            <div class="pill seg" id="lyric-style"><button data-style="fill">Preencher</button><button data-style="ball">Bolinha</button></div></div>
+          <label class="opt-row"><span>Desfoque do fundo</span><input id="blur" type="range" min="0" max="40" step="1"></label>
+          <label class="opt-row"><span>Brilho da letra</span><input id="bright" type="range" min="0.15" max="1" step="0.01"></label>
+          <label class="opt-row"><span>Gráfico de afinação</span><input id="overlay" type="checkbox" class="switch"></label>
+        </div>
+      </details>
+
+      <details class="pop">
+        <summary class="chip">Letra</summary>
+        <div class="pop-body">
+          <div class="opt-row"><span>Adiantar ou atrasar</span>
+            <div id="sync">
+              <button class="chip" data-off="-0.5">−0,5</button>
+              <button class="chip" data-off="-0.1">−0,1</button>
+              <span id="offset-val" class="mono">0.0s</span>
+              <button class="chip" data-off="0.1">+0,1</button>
+              <button class="chip" data-off="0.5">+0,5</button>
+              <button id="offset-reset" class="chip ghost">Zerar</button>
+            </div></div>
+          <div class="opt-actions">
+            <button id="choose-lyrics" class="btn small">Escolher outra letra</button>
+            <button id="toggle-editor" class="btn small">Editar letra</button>
+            <button id="realign" class="btn small">Realinhar</button>
+          </div>
+        </div>
+      </details>
+      <button id="fullscreen" class="chip" title="Tela cheia (F)">Tela cheia</button>
+    </div>
+
+    <!-- mixagem, microfone e os ajustes menos usados (em menus) -->
     <div id="bar">
       <div class="row">
         <button id="original" class="pill btn" title="Ouvir a mixagem original (todas as faixas)">Original</button>
         <div class="pill stem" data-stem="instrumental">
-          <span>Instrumental</span><button class="m">M</button><button class="s">S</button>
-          <input type="range" min="0" max="1" step="0.01">
+          <span>Instrumental</span><button class="m" title="Mudo">M</button><button class="s" title="Solo">S</button>
+          <input type="range" min="0" max="1" step="0.01" aria-label="Volume do instrumental">
         </div>
         <div class="pill stem" data-stem="lead">
-          <span>Vocais originais</span><button class="m">M</button><button class="s">S</button>
-          <input type="range" min="0" max="1" step="0.01">
+          <span>Voz</span><button class="m" title="Mudo">M</button><button class="s" title="Solo">S</button>
+          <input type="range" min="0" max="1" step="0.01" aria-label="Volume da voz principal">
         </div>
         <div class="pill stem" data-stem="backing">
-          <span>Vocais de suporte</span><button class="m">M</button><button class="s">S</button>
-          <input type="range" min="0" max="1" step="0.01">
+          <span>Coro</span><button class="m" title="Mudo">M</button><button class="s" title="Solo">S</button>
+          <input type="range" min="0" max="1" step="0.01" aria-label="Volume do coro">
         </div>
-        <label class="pill">Transpor
-          <select id="semitones"></select>
-        </label>
-      </div>
-      <div class="row">
-        <div class="pill seg" id="lyric-style" title="Estilo da letra">
-          <button data-style="fill">Preencher</button><button data-style="ball">Bolinha</button>
-        </div>
-        <label class="pill">Desfoque do fundo <input id="blur" type="range" min="0" max="40" step="1"></label>
-        <label class="pill">Brilho do texto <input id="bright" type="range" min="0.15" max="1" step="0.01"></label>
-        <label class="pill">Overlay de precisão <input id="overlay" type="checkbox" class="switch"></label>
+
         <div class="pill mic">
-          <button id="mic" class="btn" title="Ativar microfone para pontuar">🎤</button>
-          <select id="mic-device" title="Microfone" hidden></select>
-          <label class="small" title="Ligue se estiver usando caixas de som em vez de fones"><input id="mic-echo" type="checkbox"> alto-falantes</label>
+          <button id="mic" class="btn" title="Ativar microfone para pontuar">Microfone</button>
           <div id="mic-level"><i></i></div>
+          <details class="pop">
+            <summary title="Opções do microfone" aria-label="Opções do microfone">▾</summary>
+            <div class="pop-body">
+              <label class="opt-row"><span>Entrada</span><select id="mic-device" title="Microfone" hidden></select></label>
+              <label class="opt-row" title="Ligue se estiver usando caixas de som em vez de fones">
+                <span>Estou usando caixas de som</span><input id="mic-echo" type="checkbox" class="switch"></label>
+              <button id="end-score" class="btn small">Encerrar e ver a nota</button>
+            </div>
+          </details>
         </div>
-        <button id="end-score" class="pill btn">Encerrar nota</button>
       </div>
-    </div>
-
-    <div id="timeline">
-      <button id="play" class="round">▶</button>
-      <span id="time" class="mono">0:00 / 0:00</span>
-      <select id="tempo" title="Velocidade"></select>
-      <div id="wave"><canvas></canvas><div id="playhead"></div></div>
-    </div>
-
-    <div id="sync">
-      <span class="muted small">Sincronia da letra</span>
-      <button class="chip" data-off="-0.5">-0.5s</button>
-      <button class="chip" data-off="-0.1">-0.1s</button>
-      <span id="offset-val" class="mono">0.0s</span>
-      <button class="chip" data-off="0.1">+0.1s</button>
-      <button class="chip" data-off="0.5">+0.5s</button>
-      <button id="offset-reset" class="chip ghost">Reset</button>
-      <span class="sep"></span>
-      <button id="choose-lyrics" class="chip ghost">Escolher letra</button>
-      <button id="toggle-editor" class="chip ghost">Editar letra</button>
-      <button id="realign" class="chip ghost">Realinhar</button>
-      <button id="fullscreen" class="chip" title="Tela cheia (F)">⛶</button>
     </div>
     </div><!-- /dock -->
     </div><!-- /deck -->

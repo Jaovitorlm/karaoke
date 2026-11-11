@@ -34,7 +34,12 @@ async def guard(request: Request, call_next):
     if not local and path in ("/", "/index.html"):
         return RedirectResponse("/tv.html")           # o endereço "puro" aberto na TV
     if access.allowed(path, request.method, local):
-        return await call_next(request)
+        response = await call_next(request)
+        if not path.startswith("/api/"):
+            # Páginas, JS e CSS: o navegador sempre confere se mudou (resposta 304 se não). Sem
+            # isso a TV ficava com tv.css/tv.js antigos depois de uma atualização do app.
+            response.headers["Cache-Control"] = "no-cache"
+        return response
     return JSONResponse({"detail": "Isso só pode ser feito no PC do karaokê"}, status_code=403)
 
 
@@ -92,7 +97,8 @@ def put_settings(body: SettingsIn):
 
 @app.get("/api/preview/{vid}")
 async def preview(vid: str):
-    """Redireciona para o áudio do vídeo (prévia na busca; funciona mesmo com incorporação bloqueada)."""
+    """Redireciona para o áudio do vídeo (prévia na busca; funciona mesmo com incorporação bloqueada).
+    Só no PC: o link do YouTube é preso ao IP daqui e cada consulta conta para o anti-robô deles."""
     if not youtube.video_id(vid):
         raise HTTPException(400)
     try:
@@ -136,12 +142,6 @@ def use_local(song_id: str):
     """Depois de uma falha do MVSEP: separar nesta máquina (só por escolha do usuário)."""
     _song(song_id)
     return jobs.use_local(song_id)
-
-
-@app.post("/api/songs/{song_id}/force")
-def force(song_id: str):
-    _song(song_id)
-    return jobs.force(song_id)
 
 
 @app.post("/api/songs/{song_id}/cancel")
@@ -248,7 +248,7 @@ def set_info(song_id: str, body: InfoIn):
     title, artist = body.title.strip()[:200], body.artist.strip()[:200]
     if not title:
         raise HTTPException(400, "O nome não pode ficar vazio")
-    fields = {"title": title, "artist": artist}
+    fields = {"title": title, "artist": artist, "names_edited": True}   # o pipeline não mexe mais
     if title != old.get("title"):
         fields["track"] = ""      # o nome antigo da faixa não vale mais nas buscas de letra/capa
     meta = jobs.update(song_id, **fields)

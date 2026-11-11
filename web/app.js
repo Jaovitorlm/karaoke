@@ -2,32 +2,14 @@
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const STEMS = ["lead", "backing", "instrumental"];
-const STATUS = {
-  queued: "Na fila", checking: "Validando duração", downloading: "Baixando",
-  separating: "Separando faixas", lyrics: "Buscando letra", transcribing: "Transcrevendo a letra (Whisper)",
-  aligning: "Alinhando palavras",
-  pitch: "Analisando voz", ready: "Pronta", error: "Erro", mismatch: "Duração ≠ letra",
-  cancelling: "Cancelando…", cancelled: "Cancelada",
-};
-const ACTIVE = new Set(["queued", "checking", "downloading", "separating", "lyrics", "transcribing", "aligning", "pitch", "cancelling"]);
+// api, esc, textos de estado etc. vêm de common.js (os mesmos da TV e do celular).
+const { api, esc, clamp, fmtTime, STATUS, parseLrc, LyricsStage } = window.K;
+const ACTIVE = new Set(K.ACTIVE);
 const KIND = {
   track: ["Faixa oficial", "best"], artist_channel: ["Canal do artista", "best"], official_audio: ["Áudio oficial", "best"], lyric_video: ["Lyric video", ""],
   unknown: ["Outro upload", ""], live: ["Ao vivo", "warn"], video: ["Videoclipe", "bad"], other_version: ["Cover / remix / karaokê", "bad"],
 };
 
-const api = async (path, opts = {}) => {
-  const r = await fetch(path, opts);
-  if (!r.ok) {
-    let msg = await r.text();
-    try { msg = JSON.parse(msg).detail || msg; } catch {}
-    throw new Error(msg || r.statusText);
-  }
-  const type = r.headers.get("content-type") || "";
-  return type.includes("json") ? r.json() : r.text();
-};
-const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
-const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const store = {   // preferências locais (podem não existir em janela anônima)
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
@@ -142,7 +124,6 @@ class Engine {
 
 /* ============================ Letras ============================ */
 // parseLrc e o palco (LyricsStage) ficam em common.js: a TV usa os mesmos.
-const { parseLrc, LyricsStage } = window.K;
 
 /* ============================ Microfone ============================ */
 // YIN sobre o sinal decimado para ~12 kHz: ~16x menos contas que na taxa cheia.
@@ -286,7 +267,7 @@ class Scorer {
     g.clearRect(0, 0, W, H);
     g.fillStyle = "rgba(0,0,0,.35)"; g.fillRect(0, 0, W, H);
     if (this.ref) {
-      g.strokeStyle = "rgba(138,150,255,.75)"; g.lineWidth = 6 * dpr; g.lineCap = "round";
+      g.strokeStyle = "rgba(255,255,255,.55)"; g.lineWidth = 6 * dpr; g.lineCap = "round";
       g.beginPath();
       let pen = false;
       const i0 = Math.max(0, Math.floor((t - past) / this.hop)), i1 = Math.ceil((t + future) / this.hop);
@@ -300,10 +281,10 @@ class Scorer {
     }
     this.trail = this.trail.filter((p) => p.t > t - past - 0.5 && p.t <= t + 0.1);
     for (const p of this.trail) {
-      g.fillStyle = p.hit == null ? "rgba(255,255,255,.45)" : p.hit ? "#3ddc84" : "#e5484d";
+      g.fillStyle = p.hit == null ? "rgba(255,255,255,.45)" : p.hit ? "#5be3a8" : "#ff7a7a";
       g.beginPath(); g.arc(x(p.t), y(p.m), 3 * dpr, 0, 7); g.fill();
     }
-    g.fillStyle = "rgba(255,255,255,.7)"; g.fillRect(x(t), 0, 2 * dpr, H);
+    g.fillStyle = "#7db4ff"; g.fillRect(x(t), 0, 2 * dpr, H);
   }
 }
 
@@ -380,6 +361,7 @@ async function refreshLibrary() {
   // abas de gênero (a aba escolhida some se a última música dela mudar de gênero)
   if (genreTab != null && !songs.some((s) => (s.genre || "") === genreTab)) genreTab = null;
   $("#genre-tabs").innerHTML = K.genreTabs(songs, genreTab);
+  $("#lib-count").textContent = songs.length ? `${songs.length} ${songs.length > 1 ? "músicas" : "música"}` : "";
   const known = [...new Set([...K.genres(songs).filter(Boolean), ...GENRES])];
   $("#library").innerHTML = songs.filter((s) => K.inGenre(s, genreTab)).map((s) => {
     const busy = ACTIVE.has(s.status);
@@ -388,7 +370,7 @@ async function refreshLibrary() {
       ? (s.needs_lyrics ? `<span class="tag warn">Pronta · sem letra (clique em Letra)</span>`
         : q && !q.ok ? `<span class="tag warn" title="${esc(q.label)}">Pronta · transcrição ${q.score}% — revise a letra</span>`
         : `<span class="tag good">Pronta${q ? ` · transcrição ${q.score}%` : ""}</span>`)
-      : `<span class="tag ${busy ? "busy" : s.status === "mismatch" ? "warn" : "bad"}">${STATUS[s.status] || s.status}</span>`;
+      : `<span class="tag ${busy ? "busy" : "bad"}">${STATUS[s.status] || s.status}</span>`;
     const ready = s.status === "ready";
     const actions = [
       ready && s.needs_lyrics ? `<button class="btn small primary" data-act="lyrics">Escolher letra</button>` : "",
@@ -397,7 +379,6 @@ async function refreshLibrary() {
       ready ? `<button class="btn small" data-act="cover">Capa</button>` : "",
       ready ? `<button class="btn small" data-act="edit" title="Corrigir nome e artista">Editar</button>` : "",
       busy && s.status !== "cancelling" ? `<button class="btn small" data-act="cancel">Cancelar</button>` : "",
-      s.status === "mismatch" ? `<button class="btn small" data-act="force">Processar mesmo assim</button>` : "",
       s.status === "error" && s.mvsep_failed
         ? `<button class="btn small primary" data-act="retry">Tentar MVSep de novo</button>
            <button class="btn small" data-act="local" title="Usa a sua GPU (~15 min, ventoinhas no máximo)">Separar no PC</button>`
@@ -405,7 +386,7 @@ async function refreshLibrary() {
       `<button class="btn small danger" data-act="delete" title="Excluir">Excluir</button>`,
     ].join("");
     const note = s.separation_note ? `<div class="msg">${esc(s.separation_note)}</div>` : "";
-    const msg = s.status === "mismatch" || s.status === "error" ? `<div class="msg">${esc(s.error)}</div>`
+    const msg = s.status === "error" ? `<div class="msg">${esc(s.error)}</div>`
       : busy ? `<div class="prog"><div class="bar ${s.progress == null ? "indet" : ""}"><i style="width:${((s.progress || 0) * 100).toFixed(1)}%"></i></div>
                  <span class="pct small muted">${esc(progressLabel(s))}</span></div>` : "";
     return `<li class="card ${s.status === "ready" ? "playable" : ""}" data-id="${s.id}">
@@ -417,7 +398,7 @@ async function refreshLibrary() {
           ${s.genre && !known.includes(s.genre) ? `<option selected>${esc(s.genre)}</option>` : ""}
           <option value="+">outro…</option></select>` : ""}</div></div>
       <div class="actions">${actions}</div>${msg}${note}</li>`;
-  }).join("") || `<li class="muted">Nenhuma música ainda — busque acima.</li>`;
+  }).join("") || `<li class="muted">Sua biblioteca está vazia. Busque uma música acima para começar.</li>`;
 }
 
 $("#library").addEventListener("click", async (e) => {
@@ -434,7 +415,6 @@ $("#library").addEventListener("click", async (e) => {
     await api(`/api/songs/${id}`, { method: "DELETE" });
   } else if (act === "cancel") await api(`/api/songs/${id}/cancel`, { method: "POST" });
   else if (act === "retry") await api(`/api/songs/${id}/retry`, { method: "POST" });
-  else if (act === "force") await api(`/api/songs/${id}/force`, { method: "POST" });
   else if (act === "local") await api(`/api/songs/${id}/local`, { method: "POST" });
   else if (act === "lyrics") return openLyrics(id);
   else if (act === "cover") return openCover(id);
@@ -943,13 +923,19 @@ $("#bright").addEventListener("input", (e) => { look.bright = +e.target.value; a
 $("#overlay").addEventListener("change", (e) => { look.overlay = e.target.checked; applyLook(); });
 applyLook();
 
+/* ---- menus do console (Aparência, Letra, opções do microfone): um aberto por vez ---- */
+document.addEventListener("click", (e) => {
+  $$("details.pop[open]").forEach((d) => { if (!d.contains(e.target)) d.open = false; });
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") $$("details.pop[open]").forEach((d) => (d.open = false)); });
+
 /* ---- linha do tempo ---- */
 function drawWave() {
   const c = $("#wave canvas"), dpr = devicePixelRatio || 1;
   c.width = c.clientWidth * dpr; c.height = c.clientHeight * dpr;
   const g = c.getContext("2d"), n = Math.floor(c.width / (3 * dpr)), p = engine.peaks(n);
   g.clearRect(0, 0, c.width, c.height);
-  g.fillStyle = "rgba(91,108,255,.6)";
+  g.fillStyle = "rgba(125,180,255,.5)";
   p.forEach((v, i) => {
     const h = Math.max(1, v * c.height * 0.9);
     g.fillRect(i * 3 * dpr, (c.height - h) / 2, 2 * dpr, h);

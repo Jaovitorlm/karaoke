@@ -9,17 +9,18 @@ Karaokê 100% local: busca no YouTube → baixa → separa **voz principal / bac
 ```
 Navegador (HTML/JS puro)                        Servidor local (FastAPI)
 ┌──────────────────────────────┐   HTTP   ┌─────────────────────────────────────────┐
-│ Busca / Biblioteca (polling)  │ ───────▶ │ /api/search  → yt-dlp (ytsearch)        │
+│ Busca / Biblioteca (SSE)      │ ───────▶ │ /api/search  → yt-dlp (ytsearch)        │
 │ Web Audio: 3 stems em sync    │ ◀─────── │ /api/songs   → fila (thread worker)     │
 │ Letra .lrc (rAF)              │          │   1. download   yt-dlp + ffmpeg → wav   │
 │ Mic → YIN → nota vs gabarito  │          │   2. separação  audio-separator (2x)    │
-│ Canvas da afinação            │          │   3. letra      syncedlyrics / Whisper  │
+│ Canvas da afinação            │          │   3. letra      LRCLIB / Whisper        │
 └──────────────────────────────┘          │   4. gabarito   librosa.pyin → MIDI     │
                                           │ /stems/{stem}?semitones&tempo           │
                                           │   → ffmpeg rubberband (cache em FLAC)   │
                                           └─────────────────────────────────────────┘
-library/<youtube_id>/ song.json · original.wav · lead.wav · backing.wav · instrumental.wav
-                      lyrics.lrc · pitch.json · cache/*.flac
+library/<youtube_id>/ song.json · lead.wav · backing.wav · instrumental.wav
+                      lyrics.lrc · lyrics.json · pitch.json · cache/ (mixagens, tom/andamento, alinhamento)
+                      (original.wav só existe até a separação terminar)
 ```
 
 ## Tecnologias escolhidas (e por quê)
@@ -28,7 +29,7 @@ library/<youtube_id>/ song.json · original.wav · lead.wav · backing.wav · in
 |---|---|---|
 | Busca/download | **yt-dlp** (API Python) | pytube (instável) |
 | Separação | **audio-separator** com BS-Roformer + Mel-Roformer *Karaoke* (mesmos modelos do UVR/MVSEP) | Demucs `htdemucs_ft` (não separa backing vocals), Spleeter (defasado), API do MVSEP (nuvem) |
-| Letra sincronizada | **syncedlyrics** (LRCLIB, Musixmatch, NetEase) | API do LRCLIB direta (`/api/get` com duração) |
+| Letra sincronizada | **LRCLIB** (API direta: sincronizada com a duração do áudio; senão a sem tempo, alinhada pela voz) | syncedlyrics (Musixmatch, NetEase) |
 | Letra sem .lrc | **faster-whisper** na voz isolada | WhisperX (alinhamento por palavra) |
 | Gabarito de afinação | **librosa.pyin** na voz principal | torchcrepe/CREPE (mais preciso, usa GPU) |
 | Tom/andamento | **ffmpeg + rubberband** pré-renderizado e em cache | SoundTouchJS/Rubber Band WASM em tempo real |
@@ -93,7 +94,10 @@ No PC, o botão **📱 QR code** mostra o endereço e o QR.
 ## Como usar
 
 1. Busque ou cole uma URL do YouTube → **＋**. A música entra na fila e passa por
-   *Baixando → Separando stems → Buscando letra → Analisando voz → Pronta*.
+   *Baixando → Separando faixas → Buscando letra → Alinhando palavras → Analisando voz → Pronta*.
+   O nome e o artista já entram limpos ("Pink Floyd – Time (Official Audio)" vira *Time* / *Pink Floyd*)
+   e o gênero segue o das outras músicas do mesmo artista; os dois podem ser corrigidos no card
+   (**Editar** e o seletor de gênero).
 2. Clique numa música pronta. A voz principal começa em volume 0 (modo karaokê); suba para usar como guia.
 3. **Tom** (±6 semitons) e **Andamento** (70–130%) → *Aplicar*. A nota passa a ser cobrada no tom transposto.
 4. **Ativar microfone** para pontuar. Use fones de ouvido.
@@ -136,8 +140,9 @@ atualizando a letra enquanto o alinhamento roda. Na reprodução, o destaque **n
 servidor: os tempos já estão no navegador e o `requestAnimationFrame` compara com o relógio do
 `AudioContext` (precisão de ~16 ms, com compensação de latência de saída).
 
-Editar a letra no painel ("Salvar e realinhar") refaz só essa etapa, em segundos, e a música
-continua tocável durante o processo.
+Editar a letra no painel ("Salvar e realinhar") refaz só essa etapa, e a música continua tocável
+durante o processo. O que depende só do áudio (emissões CTC e a transcrição do Whisper) fica em
+`cache/`, então do 2º alinhamento em diante leva ~1 s e não usa a GPU.
 
 ## Configuração (variáveis de ambiente)
 
@@ -146,14 +151,15 @@ continua tocável durante o processo.
 | `KARAOKE_HOST` / `KARAOKE_PORT` | `127.0.0.1` / `8000` |
 | `KARAOKE_VOCAL_MODEL` | `model_bs_roformer_ep_317_sdr_12.9755.ckpt` |
 | `KARAOKE_BV_MODEL` | `mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt` |
-| `KARAOKE_WHISPER_MODEL` | `small` (use `medium`/`large-v3` para mais precisão) |
+| `KARAOKE_WHISPER_MODEL` | `large-v3-turbo` (cabe nos 4 GB de VRAM; `small` é mais rápido e erra mais) |
 | `KARAOKE_LIBRARY` | `./library` |
 | `KARAOKE_DURATION_TOL` | `3` (s de diferença aceitos entre vídeo e letra do LRCLIB) |
+| `KARAOKE_MAX_MINUTES` | `15` (vídeo mais longo que isso, ou ao vivo, não é baixado) |
 | `KARAOKE_SEP_OVERLAP` | `2` (8 = qualidade máxima do UVR, ~4x mais lento) |
 | `KARAOKE_COOKIES_BROWSER` | vazio. Use `firefox` se o YouTube pedir "confirme que não é um robô" |
 | `KARAOKE_COOKIES_FILE` | vazio. Caminho de um `cookies.txt` exportado do navegador |
 
-## Busca e validação de duração
+## Busca e duração
 
 A busca consulta em paralelo o **YouTube Music** (aba Músicas, ou seja, as faixas "Topic"),
 o YouTube comum e o **LRCLIB**.
@@ -167,10 +173,10 @@ Cada resultado recebe uma pontuação a partir de:
 Videoclipes, versões ao vivo e covers/remixes/karaokês ficam **ocultos** (um botão os mostra).
 Se a sua busca já disser "ao vivo", "acústico" ou "remix", esse tipo deixa de ser penalizado.
 
-Ao adicionar uma música, a primeira etapa (**Validando duração**) roda **antes do download**.
-Se a base tem a letra, mas nenhuma versão com duração próxima da do vídeo (± `KARAOKE_DURATION_TOL`),
-a música para em **"Duração ≠ letra"** com a explicação, e há um botão "Processar mesmo assim".
-Isso evita gastar ~10 min de GPU numa versão que não vai sincronizar.
+A duração não bloqueia mais nada: a letra é escolhida depois da separação — a sincronizada do
+LRCLIB com a duração do áudio (± `KARAOKE_DURATION_TOL`); senão a sem tempo, alinhada pela voz; senão
+a transcrição do Whisper, que você pode trocar em **Letra**. Só vídeos acima de `KARAOKE_MAX_MINUTES`
+e transmissões ao vivo são recusados, antes do download.
 
 Qualquer música pode ser **cancelada** (na fila: na hora; em processamento: no próximo ponto
 seguro) ou **excluída** a qualquer momento.
@@ -180,6 +186,17 @@ Liste os modelos disponíveis com `audio-separator --list_models`.
 > **Acesso pelo celular/TV:** `KARAOKE_HOST=0.0.0.0` libera na rede local, mas navegadores só liberam o
 > microfone em `localhost` ou HTTPS. Para usar o mic de outro aparelho, rode o uvicorn com certificado
 > (`--ssl-keyfile/--ssl-certfile`, por exemplo gerado com `mkcert`).
+
+## Testes
+
+```powershell
+pip install pytest
+python -m pytest tests
+```
+
+Cobrem as partes puras: quem pode o quê de fora do PC (`app/access.py`), nome/artista/gênero, a
+classificação da busca e o pós-processamento do alinhador. Usam uma biblioteca temporária; nunca
+tocam em `library/`.
 
 ## Próximos passos sugeridos
 

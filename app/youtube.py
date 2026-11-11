@@ -8,7 +8,7 @@ from pathlib import Path
 import yt_dlp
 
 from . import lyrics
-from .config import COOKIES_BROWSER, COOKIES_FILE, DURATION_TOL
+from .config import COOKIES_BROWSER, COOKIES_FILE, DURATION_TOL, MAX_SECONDS
 
 _ID_RE = re.compile(r"(?:v=|youtu\.be/|shorts/|embed/|live/)([\w-]{11})")
 _AUTH = {}
@@ -22,6 +22,27 @@ _probe_cache: dict[str, dict] = {}   # evita reconsultar o mesmo vídeo (o YouTu
 
 class BotCheck(RuntimeError):
     pass
+
+
+class TooLong(ValueError):
+    pass
+
+
+def too_long(info: dict) -> str | None:
+    """Motivo para não baixar este vídeo (longo demais ou ao vivo), ou None se pode."""
+    if info.get("is_live") or info.get("live_status") == "is_live":
+        return "Transmissões ao vivo não podem ser adicionadas."
+    dur = info.get("duration") or 0
+    if dur > MAX_SECONDS:
+        return (f"Esse vídeo tem {dur / 60:.0f} min; o limite é {MAX_SECONDS / 60:.0f} min "
+                "(mude em KARAOKE_MAX_MINUTES).")
+    return None
+
+
+def _artist(info: dict) -> str | None:
+    """O 1º artista. O campo `artist` do YouTube junta todos com vírgula ("A & B, Convidado")."""
+    artists = info.get("artists") or []
+    return (artists[0] if artists else None) or info.get("artist") or info.get("creator")
 
 
 def _friendly(e: Exception) -> Exception:
@@ -104,11 +125,10 @@ def probe(url_or_id: str) -> dict:
             e = ydl.extract_info(f"https://www.youtube.com/watch?v={vid}", download=False, process=False)
     except Exception as err:
         raise _friendly(err) from err
-    artists = e.get("artists") or []
     _probe_cache[vid] = info = {
         "id": vid,
         "title": e.get("title"),
-        "artist": e.get("artist") or (artists[0] if artists else None) or e.get("creator"),
+        "artist": _artist(e),
         "track": e.get("track"),
         "channel": e.get("channel") or e.get("uploader"),
         "duration": e.get("duration"),
@@ -308,6 +328,7 @@ def download(url: str, dest: Path, checkpoint=None, on_progress=None) -> dict:
         "noplaylist": True,
         "quiet": True,
         "noprogress": True,
+        "match_filter": lambda info, *, incomplete=False: too_long(info),    # recusa antes de baixar
         "postprocessors": [{"key": "FFmpegExtractAudio", "preferredcodec": "wav"}],
     }
     try:
@@ -315,10 +336,12 @@ def download(url: str, dest: Path, checkpoint=None, on_progress=None) -> dict:
             info = ydl.extract_info(url, download=True)
     except Exception as err:
         raise _friendly(err) from err
-    artists = info.get("artists") or []
+    why = "O YouTube não devolveu o vídeo." if not info else too_long(info)
+    if why or not (dest / "original.wav").exists():
+        raise TooLong(why or "O vídeo não foi baixado.")
     return {   # metadados vêm junto com o download (sem requisição extra ao YouTube)
         "title": info.get("title"),
-        "artist": info.get("artist") or (artists[0] if artists else None) or info.get("creator"),
+        "artist": _artist(info),
         "track": info.get("track"),
         "channel": info.get("channel") or info.get("uploader"),
         "duration": info.get("duration"),

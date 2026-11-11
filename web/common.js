@@ -13,10 +13,10 @@
   function pad2(n) { return (n < 10 ? "0" : "") + n; }
   function fmtTime(s) { s = Math.max(0, s || 0); return Math.floor(s / 60) + ":" + pad2(Math.floor(s % 60)); }
 
-  // fetch com cookie: no Chrome < 72 o padrão era NÃO mandar cookies (e o login da TV sumiria)
+  // fetch que devolve JSON (ou texto) e transforma erro HTTP em Error com a mensagem do servidor.
+  // `opts.json`: corpo a enviar como JSON (vira POST se o método não for dito).
   function api(path, opts) {
     opts = opts || {};
-    opts.credentials = "same-origin";
     if (opts.json !== undefined) {
       opts.method = opts.method || "POST";
       opts.headers = { "Content-Type": "application/json" };
@@ -52,10 +52,7 @@
         if ((first || r.reset) && onReady) onReady();
         r.events.forEach(dispatch);
         poll();
-      }).catch(function (e) {
-        if (e.status === 401 || e.status === 403) { if (handlers.denied) handlers.denied(e); return; }
-        setTimeout(poll, 3000);
-      });
+      }).catch(function () { setTimeout(poll, 3000); });
     }
     function fallback() {
       if (alive || polling) return;
@@ -74,12 +71,12 @@
 
   /* ------------------------------ estado do processamento ------------------------------ */
   var STATUS = {
-    queued: "Na fila", checking: "Validando duração", downloading: "Baixando",
+    queued: "Na fila", downloading: "Baixando",
     separating: "Separando faixas", lyrics: "Buscando letra", transcribing: "Transcrevendo a letra (Whisper)",
     aligning: "Alinhando palavras", pitch: "Analisando voz", ready: "Pronta", error: "Erro",
-    mismatch: "Duração ≠ letra", cancelling: "Cancelando…", cancelled: "Cancelada"
+    cancelling: "Cancelando…", cancelled: "Cancelada"
   };
-  var ACTIVE = ["queued", "checking", "downloading", "separating", "lyrics", "transcribing", "aligning", "pitch", "cancelling"];
+  var ACTIVE = ["queued", "downloading", "separating", "lyrics", "transcribing", "aligning", "pitch", "cancelling"];
 
   function fmtEta(s) {
     if (s == null) return "";

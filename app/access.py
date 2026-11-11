@@ -5,7 +5,9 @@
   adicionar músicas, tocar na TV. Não exclui, não reprocessa, não edita letra, não vê configurações.
 
 O túnel (cloudflared) entrega as requisições a partir de 127.0.0.1; por isso "local" exige também
-a ausência dos cabeçalhos que proxies e o Cloudflare acrescentam.
+a ausência dos cabeçalhos que proxies e o Cloudflare acrescentam E que o endereço pedido (Host)
+seja o do próprio PC — pelo túnel o Host é o endereço público, e isso também barra um site que
+aponte o próprio domínio para 127.0.0.1 (DNS rebinding).
 """
 from __future__ import annotations
 
@@ -15,16 +17,18 @@ from fastapi import Request
 
 PROXY_HEADERS = ("cf-connecting-ip", "x-forwarded-for", "forwarded", "x-real-ip", "cf-ray")
 
+LOOPBACK = ("127.0.0.1", "::1", "localhost")
+
 REMOTE_GET = {"/tv.html", "/tv.js", "/tv.css", "/celular.html", "/celular.js", "/common.js", "/style.css",
               "/api/songs", "/api/search", "/api/events", "/api/poll", "/api/tv", "/api/qr.svg"}
-REMOTE_GET_RE = re.compile(r"^/api/(preview/[\w-]+|songs/[\w-]+(/(lyrics|alignment|mix))?)$")
+REMOTE_GET_RE = re.compile(r"^/api/songs/[\w-]+(/(lyrics|alignment|mix))?$")
 REMOTE_POST = {"/api/songs", "/api/tv/command", "/api/tv/state", "/api/tv/next", "/api/tv/next/remove",
                "/api/tv/next/take"}
 
 
 def is_local(request: Request) -> bool:
     host = request.client.host if request.client else ""
-    if host not in ("127.0.0.1", "::1", "localhost"):
+    if host not in LOOPBACK or request.url.hostname not in LOOPBACK:
         return False
     return not any(h in request.headers for h in PROXY_HEADERS)
 

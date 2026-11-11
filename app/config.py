@@ -18,6 +18,10 @@ SEP_OVERLAP = int(os.getenv("KARAOKE_SEP_OVERLAP", "2"))
 # Diferença máxima (s) entre a duração do vídeo e a da letra sincronizada no LRCLIB
 DURATION_TOL = float(os.getenv("KARAOKE_DURATION_TOL", "3"))
 
+# Duração máxima de um vídeo (min). Acima disso — ou transmissão ao vivo — não é baixado: um
+# convidado não consegue pôr um vídeo de 10 h para baixar, converter e enviar ao MVSEP.
+MAX_SECONDS = 60 * float(os.getenv("KARAOKE_MAX_MINUTES", "15"))
+
 # Se o YouTube pedir "confirme que não é um robô": cookies de um navegador logado.
 # Ex.: KARAOKE_COOKIES_BROWSER=firefox  (o Chrome no Windows criptografa cookies e o yt-dlp não lê)
 #      KARAOKE_COOKIES_FILE=cookies.txt (exportado com extensão "Get cookies.txt LOCALLY")

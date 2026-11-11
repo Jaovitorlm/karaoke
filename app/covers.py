@@ -1,15 +1,10 @@
 """Capas de álbum pela busca pública do iTunes (gratuita, sem chave)."""
-import json
-import urllib.parse
-import urllib.request
+from .net import get_json
 
 
 def search(query: str, limit: int = 23) -> list[dict]:
-    url = "https://itunes.apple.com/search?" + urllib.parse.urlencode(
-        {"term": query, "entity": "album", "limit": limit, "media": "music"})
-    req = urllib.request.Request(url, headers={"User-Agent": "karaoke-local/0.1"})
-    with urllib.request.urlopen(req, timeout=15) as r:
-        data = json.load(r)
+    data = get_json("https://itunes.apple.com/search",
+                    {"term": query, "entity": "album", "limit": limit, "media": "music"})
     out, seen = [], set()
     for x in data.get("results", []):
         art = x.get("artworkUrl100")

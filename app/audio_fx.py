@@ -3,8 +3,10 @@
 Usa o filtro `rubberband` (alta qualidade, preserva formantes) quando o ffmpeg o tiver;
 caso contrário cai para asetrate+atempo (funciona em qualquer ffmpeg, qualidade menor).
 """
+import os
 import subprocess
 import threading
+import time
 from functools import lru_cache
 from pathlib import Path
 
@@ -50,6 +52,21 @@ def _lock_for(path: Path) -> threading.Lock:
         return _locks.setdefault(path, threading.Lock())
 
 
+RENDER_DAYS = 30
+
+
+def prune(song_dir: Path, days: int = RENDER_DAYS) -> None:
+    """Apaga as versões de tom/andamento (cache/<faixa>_p+N_tX.flac, ~25 MB cada) sem uso há
+    `days` dias. Elas são refeitas em segundos se alguém pedir de novo."""
+    limit = time.time() - days * 86400
+    for f in (song_dir / "cache").glob("*_p[+-]*_t*.flac"):
+        try:
+            if f.stat().st_mtime < limit:
+                f.unlink()
+        except OSError:
+            pass
+
+
 # Mixagens prontas para aparelho fraco (TV, celular): UM arquivo AAC de ~5 MB em vez de 3 WAV de
 # ~45 MB cada decodificados em memória. Peso de cada faixa: (instrumental, backing, voz principal).
 MIXES = {
@@ -89,7 +106,9 @@ def render(song_dir: Path, stem: str, semitones: int, tempo: float) -> Path:
     with _locks_guard:
         lock = _locks.setdefault(out, threading.Lock())
     with lock:
-        if not out.exists():
+        if out.exists():
+            os.utime(out)                      # marca o uso: prune() apaga as que ninguém usa mais
+        else:
             out.parent.mkdir(exist_ok=True)
             tmp = out.with_suffix(".tmp.flac")
             subprocess.run(

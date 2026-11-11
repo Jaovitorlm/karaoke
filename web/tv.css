@@ -1,33 +1,44 @@
-/* Tela da TV. Só CSS que Chromium antigo (smart TV) entende: nada de `inset`, `gap` em flex,
-   `aspect-ratio`; máscaras com prefixo -webkit-. Tamanhos em vh: legível do sofá em qualquer TV. */
-html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: #fff;
-  font-family: system-ui, "Segoe UI", Roboto, sans-serif; }
+/* Tela da TV — "noite de palco" (mesma identidade do PC e do celular: ver style.css).
+   Só CSS que Chromium antigo (smart TV) entende: nada de `inset`, `gap` em flex, `aspect-ratio`;
+   máscaras e animações com prefixo -webkit-. Tamanhos em vh: legível do sofá em qualquer TV.
+   Cores: tinta #120e1c · cortina #1b1529 · holofote azul #7db4ff · neon #ff5c93 · menta #5be3a8. */
+html, body { margin: 0; height: 100%; overflow: hidden; background: #120e1c; color: #f5f0ff;
+  font-family: "Instrument Sans", "Segoe UI", Roboto, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
 [hidden] { display: none !important; }
 .mono { font-variant-numeric: tabular-nums; }
 #tv { position: fixed; top: 0; left: 0; right: 0; bottom: 0; overflow: hidden; --bright: .6; }
+h1, .ln, #now b, #songs .t, #intro .what, #intro .count, #score .what, #score .num, #score .say, .ticket b, #corner b {
+  font-family: "Bricolage Grotesque", "Segoe UI", Roboto, system-ui, sans-serif; }
 
+/* marca: a bolinha do karaokê + o nome */
+.wordmark { margin: 0; font-size: 6vh; font-weight: 800; letter-spacing: -.03em; line-height: 1; }
+.wordmark i { display: inline-block; width: 2.6vh; height: 2.6vh; margin-right: 1.6vh; border-radius: 50%; background: #7db4ff;
+  box-shadow: 0 0 3vh rgba(125,180,255,.75); vertical-align: .3vh; }
+
+/* ---------------- palco (tocando) ---------------- */
 #bg { position: absolute; top: -40px; left: -40px; right: -40px; bottom: -40px;
-  background: #111 center / cover no-repeat; -webkit-filter: blur(16px) saturate(1.1); filter: blur(16px) saturate(1.1); }
+  background: #120e1c center / cover no-repeat; -webkit-filter: blur(18px) saturate(1.15); filter: blur(18px) saturate(1.15); }
 #shade { position: absolute; top: 0; left: 0; right: 0; bottom: 0;
-  background: radial-gradient(ellipse at center, rgba(0,0,0,.35), rgba(0,0,0,.75)); }
+  background: radial-gradient(ellipse at center, rgba(18,14,28,.3), rgba(18,14,28,.86)); }
 
-#viewport { position: absolute; top: 9vh; left: 0; right: 0; bottom: 8vh; overflow: hidden;
-  -webkit-mask-image: linear-gradient(transparent, #000 12%, #000 88%, transparent);
-  mask-image: linear-gradient(transparent, #000 12%, #000 88%, transparent); }
+#viewport { position: absolute; top: 10vh; left: 0; right: 0; bottom: 8vh; overflow: hidden;
+  -webkit-mask-image: linear-gradient(transparent, #000 14%, #000 86%, transparent);
+  mask-image: linear-gradient(transparent, #000 14%, #000 86%, transparent); }
 #lines { position: absolute; left: 0; right: 0; top: 0; padding: 0 6vw;
   -webkit-transition: -webkit-transform .45s cubic-bezier(.2,.7,.2,1); transition: transform .45s cubic-bezier(.2,.7,.2,1); }
 
-.ln { text-align: center; font-size: 3.6vh; padding: 1vh 0; color: rgba(255,255,255,var(--bright));
-  transition: color .3s, opacity .3s; text-shadow: 0 2px 8px rgba(0,0,0,.7); }
-.ln.past { opacity: .5; }
-.ln.cur { font-size: 6.4vh; font-weight: 700; color: rgba(255,255,255,.35); padding: 2vh 0; }
+.ln { text-align: center; font-size: 3.6vh; font-weight: 600; line-height: 1.3; padding: 1vh 0; color: rgba(255,255,255,var(--bright));
+  transition: color .3s, opacity .3s; text-shadow: 0 2px 10px rgba(0,0,0,.6); }
+.ln.past { opacity: .42; }
+.ln.cur { font-size: 7.2vh; font-weight: 800; letter-spacing: -.02em; color: rgba(255,255,255,.38); padding: 2.2vh 0; }
+/* a letra cantada acende em azul claro, como um holofote passando pelas palavras */
 .ln.cur.lineonly, .ln.cur .w {
-  background: linear-gradient(90deg, #fff var(--p, 0%), rgba(255,255,255,.35) var(--p, 0%));
-  -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent; }
+  background: linear-gradient(90deg, #7db4ff var(--p, 0%), rgba(255,255,255,.38) var(--p, 0%));
+  -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent; text-shadow: none; }
 .ln .w.backing { font-style: italic; font-size: .72em; font-weight: 500; }
 
-#ball { position: absolute; left: 0; top: 0; width: 2vh; height: 2vh; border-radius: 50%; background: #3ddc84;
-  box-shadow: 0 0 12px #3ddc84; pointer-events: none; opacity: 0; transition: opacity .2s;
+#ball { position: absolute; left: 0; top: 0; width: 2vh; height: 2vh; border-radius: 50%; background: #7db4ff;
+  box-shadow: 0 0 2vh #7db4ff; pointer-events: none; opacity: 0; transition: opacity .2s;
   -webkit-transform: translate(-100px, -100px); transform: translate(-100px, -100px); }
 #ball.on { opacity: 1; }
 
@@ -36,74 +47,110 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color:
   -webkit-box-pack: center; justify-content: center; height: 9vh; padding: 1vh 0; }
 .gap-ln .notes { display: -webkit-box; display: flex; font-size: 5vh; }
 .gap-ln .notes span { display: inline-block; margin: 0 1vh; -webkit-animation: bob 1.4s ease-in-out infinite; animation: bob 1.4s ease-in-out infinite; }
-.gap-ln .notes span:nth-child(2) { -webkit-animation-delay: .2s; animation-delay: .2s; color: #8a96ff; }
+.gap-ln .notes span:nth-child(2) { -webkit-animation-delay: .2s; animation-delay: .2s; color: #7db4ff; }
 .gap-ln .notes span:nth-child(3) { -webkit-animation-delay: .4s; animation-delay: .4s; }
 @-webkit-keyframes bob { 0%, 100% { -webkit-transform: translateY(0); opacity: .7; } 50% { -webkit-transform: translateY(-8px); opacity: 1; } }
 @keyframes bob { 0%, 100% { transform: translateY(0); opacity: .7; } 50% { transform: translateY(-8px); opacity: 1; } }
 .gap-ln .dots { display: none; }
-.gap-ln .dots i { display: inline-block; width: 3vh; height: 3vh; margin: 0 1vh; border-radius: 50%; background: #3ddc84; box-shadow: 0 0 12px #3ddc84; transition: opacity .2s; }
+.gap-ln .dots i { display: inline-block; width: 3vh; height: 3vh; margin: 0 1vh; border-radius: 50%; background: #7db4ff; box-shadow: 0 0 2vh #7db4ff; transition: opacity .2s; }
 .gap-ln .dots i.off { opacity: .15; box-shadow: none; }
 .gap-ln.count .notes { display: none; }
 .gap-ln.count .dots { display: block; }
-.gap-ln .left { font-size: 2.4vh; color: rgba(255,255,255,.6); margin-left: 2vh; min-width: 5vh; }
+.gap-ln .left { font-size: 2.4vh; font-weight: 600; color: rgba(255,255,255,.6); margin-left: 2vh; min-width: 5vh; }
 
 /* faixa de cima: música e cantor */
-#top { position: absolute; top: 0; left: 0; right: 0; padding: 2.2vh 3vw; display: -webkit-box; display: flex;
+#top { position: absolute; top: 0; left: 0; right: 0; padding: 3vh 3.4vw 5vh; display: -webkit-box; display: flex;
   -webkit-box-pack: justify; justify-content: space-between; -webkit-box-align: start; align-items: flex-start;
-  background: linear-gradient(rgba(0,0,0,.6), transparent); }
-#now b { display: block; font-size: 3.2vh; }
-#now span { font-size: 2.4vh; color: rgba(255,255,255,.65); }
-#clock { font-size: 2.4vh; color: rgba(255,255,255,.6); }
-#progress { position: absolute; left: 0; right: 0; bottom: 0; height: .6vh; background: rgba(255,255,255,.12); }
-#progress i { display: block; height: 100%; width: 0; background: #5b6cff; }
+  background: linear-gradient(rgba(18,14,28,.8), transparent); }
+#now b { display: block; font-size: 3.8vh; font-weight: 800; letter-spacing: -.02em; line-height: 1.15; }
+#now span { font-size: 2.4vh; color: rgba(245,240,255,.65); }
+#clock { font-size: 2.4vh; font-weight: 600; color: rgba(245,240,255,.6); }
+#progress { position: absolute; left: 0; right: 0; bottom: 0; height: .7vh; background: rgba(255,255,255,.1); }
+#progress i { display: block; height: 100%; width: 0; background: #7db4ff; box-shadow: 0 0 2vh rgba(125,180,255,.8); }
 
-#hint { position: absolute; left: 2vw; bottom: 2vh; font-size: 1.8vh; color: rgba(255,255,255,.4); }
-/* QR pequeno no canto durante a música: dá para entrar sem esperar ela acabar */
-#corner { position: absolute; right: 1.6vw; bottom: 2.4vh; display: -webkit-box; display: flex; -webkit-box-align: center; align-items: center;
-  background: rgba(0,0,0,.55); border-radius: 1.6vh; padding: 1vh 1.4vh; }
-#corner img { width: 13vh; height: 13vh; background: #fff; border-radius: .8vh; margin-right: 1.4vh; }
-#corner b { display: block; font-size: 2.1vh; }
-#corner span { font-size: 1.7vh; color: rgba(255,255,255,.7); }
+#hint { position: absolute; left: 3.4vw; bottom: 3vh; font-size: 1.8vh; color: rgba(245,240,255,.4); }
+/* ingresso pequeno no canto durante a música: dá para entrar sem esperar ela acabar */
+#corner { position: absolute; right: 2vw; bottom: 3vh; display: -webkit-box; display: flex; -webkit-box-align: center; align-items: center;
+  background: #f7efe0; color: #1b1529; border-radius: 1.6vh; padding: 1vh 2vh 1vh 1vh; box-shadow: 0 2vh 5vh -1.5vh rgba(0,0,0,.8); }
+#corner img { width: 12vh; height: 12vh; background: #fff; border-radius: .8vh; margin-right: 1.6vh; }
+#corner b { display: block; font-size: 2.3vh; font-weight: 800; letter-spacing: -.01em; }
+#corner span { font-size: 1.7vh; color: rgba(27,21,41,.7); }
 
-/* biblioteca + QR code */
+/* ---------------- biblioteca + ingresso ---------------- */
 #home { position: absolute; top: 0; left: 0; right: 0; bottom: 0; display: -webkit-box; display: flex;
-  background: radial-gradient(ellipse at 20% 40%, #232a5c, #0b0c10 70%); padding: 5vh 4vw; box-sizing: border-box; }
-.home-left { width: 34%; text-align: center; padding-right: 3vw; box-sizing: border-box; }
-.home-left h1 { font-size: 5.5vh; margin: 0 0 3vh; }
-#qr { width: 38vh; height: 38vh; background: #fff; border-radius: 2vh; padding: 1vh; box-sizing: border-box; }
-.home-left .big { font-size: 2.8vh; margin: 3vh 0 0; font-weight: 600; }
+  padding: 6vh 4.5vw 5vh; box-sizing: border-box;
+  background: #120e1c;
+  background: radial-gradient(ellipse 60vw 55vh at 62% -12vh, rgba(125,180,255,.16), transparent 70%),
+    radial-gradient(ellipse 50vw 60vh at -6vw 108vh, rgba(255,92,147,.16), transparent 70%), #120e1c; }
+.home-left { width: 32%; padding-right: 4vw; box-sizing: border-box; }
+.home-left .wordmark { margin-bottom: 5vh; }
+/* o QR code como ingresso de papel: corpo com o código, picote, canhoto com a instrução */
+.ticket { position: relative; width: 40vh; background: #f7efe0; color: #1b1529; border-radius: 2.4vh; text-align: center;
+  box-shadow: 0 4vh 9vh -3vh rgba(0,0,0,.85); -webkit-transform: rotate(-2deg); transform: rotate(-2deg); }
+#qr { display: block; width: 34vh; height: 34vh; margin: 0 auto; padding: 3vh 0 2.4vh; box-sizing: content-box; }
+.ticket .stub { position: relative; border-top: .35vh dashed rgba(27,21,41,.35); padding: 2.2vh 2.4vh 2.8vh; }
+.ticket .stub:before, .ticket .stub:after { content: ""; position: absolute; top: -1.8vh; width: 3.4vh; height: 3.4vh; border-radius: 50%; background: #120e1c; }
+.ticket .stub:before { left: -1.7vh; }
+.ticket .stub:after { right: -1.7vh; }
+.ticket b { display: block; font-size: 3.1vh; font-weight: 800; letter-spacing: -.02em; line-height: 1.15; }
+.ticket span { display: block; font-size: 2vh; margin-top: .8vh; color: rgba(27,21,41,.7); }
+
 .home-right { -webkit-box-flex: 1; flex: 1; min-width: 0; display: -webkit-box; display: flex; -webkit-box-orient: vertical; flex-direction: column; }
-.home-right h2 { font-size: 2.2vh; letter-spacing: .12em; text-transform: uppercase; color: rgba(255,255,255,.5); margin: 0 0 1.5vh; }
-#genres { white-space: nowrap; overflow: hidden; margin-bottom: 1.6vh; min-height: 1px; }
-#genres button { font-family: inherit; font-size: 2.3vh; padding: .9vh 2.2vh; margin-right: 1vh; border-radius: 3vh;
-  border: .25vh solid rgba(255,255,255,.18); background: rgba(255,255,255,.06); color: rgba(255,255,255,.7); cursor: pointer; }
-#genres button.on { background: #5b6cff; border-color: #5b6cff; color: #fff; }
-#songs { list-style: none; margin: 0; padding: .6vh; -webkit-box-flex: 1; flex: 1; overflow-y: auto; }
-#songs li { display: -webkit-box; display: flex; -webkit-box-align: center; align-items: center; background: rgba(255,255,255,.06);
-  border: .4vh solid transparent; border-radius: 1.4vh; padding: 1vh 1.4vh; margin-bottom: 1vh; cursor: pointer; }
-#songs li.sel { border-color: #5b6cff; background: rgba(91,108,255,.22); }
-#songs li.busy { opacity: .6; cursor: default; }
-#songs img { width: 12vh; height: 6.8vh; object-fit: cover; border-radius: .8vh; margin-right: 1.6vh; background: #000; }
+#genres { white-space: nowrap; overflow: hidden; margin-bottom: 2.2vh; min-height: 1px; }
+#genres button { font-family: inherit; font-size: 2.3vh; font-weight: 600; padding: 1vh 2.4vh; margin-right: 1vh; border-radius: 4vh;
+  border: .25vh solid rgba(245,240,255,.16); background: transparent; color: rgba(245,240,255,.65); cursor: pointer; }
+#genres button.on { background: #f5f0ff; border-color: #f5f0ff; color: #120e1c; }
+#songs { list-style: none; margin: 0; padding: .6vh 1vh .6vh .6vh; -webkit-box-flex: 1; flex: 1; overflow-y: auto; }
+#songs::-webkit-scrollbar { width: 0; }
+#songs li { position: relative; display: -webkit-box; display: flex; -webkit-box-align: center; align-items: center;
+  border-radius: 2vh; padding: 1.2vh 2vh 1.2vh 1.4vh; margin-bottom: .6vh; cursor: pointer;
+  -webkit-transition: background .15s, -webkit-transform .15s; transition: background .15s, transform .15s; }
+/* a escolhida sob o holofote: fundo aceso, borda azul e um passo à frente */
+#songs li.sel { background: rgba(125,180,255,.14); box-shadow: inset 0 0 0 .35vh #7db4ff;
+  -webkit-transform: translateX(1vh); transform: translateX(1vh); }
+#songs li.busy { opacity: .55; cursor: default; }
+#songs img { width: 9vh; height: 9vh; object-fit: cover; border-radius: 1.2vh; margin-right: 2.2vh; background: #000; }
 #songs .txt { -webkit-box-flex: 1; flex: 1; min-width: 0; }
-#songs .t { font-size: 2.6vh; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#songs .s { font-size: 2vh; color: rgba(255,255,255,.6); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#songs .empty { font-size: 2.6vh; color: rgba(255,255,255,.55); background: none; cursor: default; }
+#songs .t { font-size: 3.2vh; font-weight: 700; letter-spacing: -.01em; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#songs li.sel .t { color: #b5d4ff; }
+#songs .s { font-size: 2.1vh; color: rgba(245,240,255,.6); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#songs .empty { font-size: 3vh; color: rgba(245,240,255,.6); cursor: default; padding: 6vh 0; }
 
-/* apresentação */
-#intro { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,.72); text-align: center;
+/* ---------------- apresentação ---------------- */
+#intro { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: rgba(18,14,28,.93); text-align: center;
   display: -webkit-box; display: flex; -webkit-box-orient: vertical; flex-direction: column; -webkit-box-pack: center; justify-content: center; }
-#intro .who { font-size: 4vh; color: rgba(255,255,255,.7); }
-#intro .what { font-size: 7vh; font-weight: 800; margin: 0 6vw 1vh; }
-#intro .count { font-size: 10vh; font-weight: 800; color: rgba(255,255,255,.85); }
+#intro .what { font-size: 9vh; font-weight: 800; letter-spacing: -.03em; line-height: 1.05; margin: 0 8vw 1.6vh; }
+#intro .who { font-size: 3.8vh; color: rgba(245,240,255,.7); }
+#intro .count { font-size: 12vh; font-weight: 800; color: #7db4ff; margin-top: 4vh; text-shadow: 0 0 6vh rgba(125,180,255,.5); }
 
-#unlock { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: #0b0c10; text-align: center; z-index: 20;
+/* ---------------- nota no fim da música: o número sobe até a nota e "pula" quando chega ---------------- */
+#score { position: absolute; top: 0; left: 0; right: 0; bottom: 0; text-align: center; z-index: 10;
+  background: rgba(18,14,28,.94);
+  background: radial-gradient(ellipse 55vw 60vh at 50% 52%, rgba(125,180,255,.14), transparent 70%), rgba(18,14,28,.94);
+  display: -webkit-box; display: flex; -webkit-box-orient: vertical; flex-direction: column; -webkit-box-pack: center; justify-content: center; }
+#score .what { font-size: 4.6vh; font-weight: 700; letter-spacing: -.02em; color: rgba(245,240,255,.8); margin: 0 6vw 2vh; }
+#score .label { font-size: 2.8vh; font-weight: 600; color: rgba(245,240,255,.5); }
+#score .num { font-size: 34vh; font-weight: 800; letter-spacing: -.05em; line-height: 1.05; color: #f5f0ff; -webkit-transition: color .3s; transition: color .3s; }
+#score .say { font-size: 6vh; font-weight: 800; letter-spacing: -.02em; color: #7db4ff; min-height: 8vh; opacity: 0; -webkit-transition: opacity .4s; transition: opacity .4s; }
+#score.done .num { color: #7db4ff; text-shadow: 0 0 9vh rgba(125,180,255,.6); -webkit-animation: pop .5s ease-out; animation: pop .5s ease-out; }
+#score.done .say { opacity: 1; }
+@-webkit-keyframes pop { 0% { -webkit-transform: scale(1); } 40% { -webkit-transform: scale(1.16); } 100% { -webkit-transform: scale(1); } }
+@keyframes pop { 0% { transform: scale(1); } 40% { transform: scale(1.16); } 100% { transform: scale(1); } }
+
+/* ---------------- 1º toque ---------------- */
+#unlock { position: absolute; top: 0; left: 0; right: 0; bottom: 0; text-align: center; z-index: 20;
+  background: #120e1c;
+  background: radial-gradient(ellipse 60vw 60vh at 50% -10vh, rgba(125,180,255,.2), transparent 70%), #120e1c;
   display: -webkit-box; display: flex; -webkit-box-orient: vertical; flex-direction: column; -webkit-box-pack: center; justify-content: center; -webkit-box-align: center; align-items: center; }
-#unlock h1 { font-size: 7vh; margin: 0 0 4vh; }
-#unlock button { font-family: inherit; font-size: 4vh; font-weight: 700; line-height: 1; padding: 3vh 6vh; border: 0; border-radius: 2vh; background: #5b6cff; color: #fff; cursor: pointer; }
-#unlock button:focus { outline: .6vh solid #fff; outline-offset: .6vh; }
-#unlock p { font-size: 2.6vh; color: rgba(255,255,255,.6); margin-top: 4vh; }
+#unlock .wordmark { font-size: 11vh; margin-bottom: 6vh; }
+#unlock .wordmark i { width: 4.6vh; height: 4.6vh; margin-right: 2.6vh; vertical-align: .6vh; }
+#unlock button { font-family: inherit; font-size: 3.8vh; font-weight: 700; line-height: 1; padding: 2.8vh 7vh; border: 0; border-radius: 6vh;
+  background: #7db4ff; color: #061a36; cursor: pointer; box-shadow: 0 0 0 0 rgba(125,180,255,.4); }
+#unlock button:focus { outline: 0; box-shadow: 0 0 0 1.2vh rgba(125,180,255,.25); }
+#unlock p { font-size: 2.5vh; color: rgba(245,240,255,.6); margin-top: 4.5vh; }
 
 #toast { position: absolute; left: 50%; top: 12vh; -webkit-transform: translateX(-50%); transform: translateX(-50%); z-index: 30;
-  background: rgba(17,19,22,.92); border: 1px solid #2d323c; border-radius: 1.6vh; padding: 1.6vh 3vh; font-size: 2.8vh; }
+  background: rgba(27,21,41,.95); border: .2vh solid #4b3e6b; border-radius: 5vh; padding: 1.6vh 3.6vh; font-size: 2.8vh; font-weight: 600;
+  box-shadow: 0 3vh 6vh -2vh rgba(0,0,0,.8); }
 
 /* modo bolinha não é usado na TV (fica o "preencher", que lê melhor de longe) */

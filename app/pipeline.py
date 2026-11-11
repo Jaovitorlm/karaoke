@@ -11,7 +11,7 @@ import time
 import traceback
 from pathlib import Path
 
-from . import aligner, audio_fx, genre, lyrics, mvsep, pitch, separation, settings, youtube
+from . import aligner, audio_fx, genre, lyrics, mvsep, names, pitch, separation, settings, youtube
 from .config import DURATION_TOL, LIBRARY, STEMS
 from .events import bus
 
@@ -51,19 +51,19 @@ def list_songs() -> list[dict]:
     return sorted(songs, key=lambda m: m.get("added", 0), reverse=True)
 
 
-BLOCK_ON_MISMATCH = False
+def stems_ready(d: Path) -> bool:
+    return all((d / f"{s}.wav").exists() for s in STEMS)
 
 
 class Cancelled(Exception):
     pass
 
 
-ACTIVE = {"queued", "checking", "downloading", "separating", "lyrics", "transcribing", "aligning", "pitch",
-          "cancelling"}
+ACTIVE = {"queued", "downloading", "separating", "lyrics", "transcribing", "aligning", "pitch", "cancelling"}
 
 # Fatia da barra de progresso total ocupada por cada etapa (a separação na GPU domina o tempo).
 STEP_RANGE = {
-    "checking": (0.00, 0.02), "downloading": (0.02, 0.10), "separating": (0.10, 0.84),
+    "downloading": (0.00, 0.10), "separating": (0.10, 0.84),
     "lyrics": (0.84, 0.87), "aligning": (0.87, 0.94), "pitch": (0.94, 1.00),
     # transcrição é um job à parte (faixas já prontas): ocupa quase toda a barra
     "transcribing": (0.00, 0.85),
@@ -162,21 +162,36 @@ class Pipeline:
                 self._set(m, "queued")
                 self._enqueue(m["id"])
         self.backfill_genres()
+        threading.Thread(target=self.housekeeping, daemon=True).start()
+
+    def housekeeping(self) -> None:
+        """Ao iniciar: apaga o que sobrou de separações interrompidas nas músicas já prontas e as
+        versões de tom/andamento que ninguém usa há um mês."""
+        for m in list_songs():
+            if m["status"] == "ready":
+                for tmp in ("_sep", "_mvsep"):
+                    shutil.rmtree(song_dir(m["id"]) / tmp, ignore_errors=True)
+            audio_fx.prune(song_dir(m["id"]))
 
     def _enqueue(self, song_id: str) -> None:
-        stems_ok = all((song_dir(song_id) / f"{s}.wav").exists() for s in STEMS)
-        (self.q_light if stems_ok else self.q).put(song_id)
+        (self.q_light if stems_ready(song_dir(song_id)) else self.q).put(song_id)
 
     def add(self, url: str, info: dict | None = None) -> dict:
         vid = youtube.video_id(url)
         if not vid:
             raise ValueError("URL do YouTube inválida")
         meta = load(vid)
-        if meta and meta["status"] not in ("error", "mismatch"):
-            return meta
+        if meta:
+            # Já existe. Em "erro": tenta de novo a MESMA música — recriar o song.json perdia a capa,
+            # o gênero e o registro do MVSEP (e aí o arquivo era enviado outra vez).
+            return self.retry(vid) if meta["status"] == "error" else meta
+        if why := youtube.too_long(info or {}):
+            raise ValueError(why)
         meta = {"id": vid, "url": f"https://www.youtube.com/watch?v={vid}", "title": vid,
                 "thumbnail": f"https://i.ytimg.com/vi/{vid}/mqdefault.jpg",
                 "status": "queued", "added": time.time(), **(info or {})}
+        if meta["title"] != vid:
+            meta.update(names.clean(meta))        # nome e artista já no formato da biblioteca
         save(meta)
         self._enqueue(vid)
         return meta
@@ -286,7 +301,7 @@ class Pipeline:
     def guess_genre(self, meta: dict) -> None:
         """Palpite do gênero (iTunes). Grava "" se não achar, para não perguntar de novo."""
         try:
-            meta["genre"] = genre.detect(meta)
+            meta["genre"] = genre.detect(meta, list_songs())
         except Exception as e:                    # sem internet etc.: tenta de novo na próxima vez
             print(f"[gênero] {meta['id']}: {e}")
             return
@@ -298,7 +313,7 @@ class Pipeline:
             for m in list_songs():
                 if "genre" not in m and m["status"] == "ready":
                     try:
-                        g = genre.detect(m)
+                        g = genre.detect(m, list_songs())
                     except Exception:
                         return                    # sem internet: fica para a próxima
                     self.update(m["id"], genre=g)
@@ -309,7 +324,7 @@ class Pipeline:
         """Mede a etapa que acabou de terminar (só se terminou bem: a próxima começou)."""
         sid = meta["id"]
         prev = self._step.pop(sid, None)
-        if prev and prev[0] != status and status not in ("error", "cancelling", "cancelled", "queued", "mismatch"):
+        if prev and prev[0] != status and status not in ("error", "cancelling", "cancelled", "queued"):
             self.stats.record(self._step_key(prev[0], meta), time.time() - prev[1], meta.get("duration") or 240)
         if prev and prev[0] == "separating":
             self.mvsep_info.pop(sid, None)
@@ -328,9 +343,9 @@ class Pipeline:
         """Etapas que ainda faltam para uma música que ainda não começou (pelos arquivos que tem)."""
         d = song_dir(meta["id"])
         out = []
-        if not (d / "original.wav").exists():
-            out.append("downloading")
-        if not all((d / f"{s}.wav").exists() for s in STEMS):
+        if not stems_ready(d):
+            if not (d / "original.wav").exists():
+                out.append("downloading")
             out.append("separating")
         if not (d / "lyrics.lrc").exists():
             out.append("transcribing" if meta.get("transcribe") else "lyrics")
@@ -421,7 +436,7 @@ class Pipeline:
         return tell
 
     def _loop(self, q: queue.Queue) -> None:
-        name = "heavy" if q is self.q else "light"
+        worker = "heavy" if q is self.q else "light"
         while True:
             song_id = q.get()
             meta = load(song_id)
@@ -432,17 +447,19 @@ class Pipeline:
                     continue
                 self.current.add(song_id)
                 self.live[song_id] = meta
-            self.running[name] = song_id
+            self.running[worker] = song_id
             try:
                 self._process(meta)
             except Cancelled:
                 pass
+            except youtube.TooLong as e:             # recusado antes de baixar: só o motivo
+                self._set(meta, "error", error=str(e))
             except Exception as e:
                 if song_id not in self._cancel:
                     traceback.print_exc()
                     self._set(meta, "error", error=f"{type(e).__name__}: {e}")
             finally:
-                self.running[name] = None
+                self.running[worker] = None
                 self._step.pop(song_id, None)
                 self.mvsep_info.pop(song_id, None)
                 with self._lock:
@@ -453,16 +470,12 @@ class Pipeline:
                 if delete is True:
                     self._remove(song_id)
                 elif restart is not None:            # pedido que chegou durante o processamento
-                    for name in restart.pop("_drop"):
-                        (song_dir(song_id) / name).unlink(missing_ok=True)
+                    for fname in restart.pop("_drop"):
+                        (song_dir(song_id) / fname).unlink(missing_ok=True)
                     self._set(meta, "queued", **restart)
                     self._enqueue(song_id)
                 elif delete is False:
                     self._set(meta, "cancelled", error="Cancelado")
-
-    def force(self, song_id: str) -> dict:
-        """Ignora a divergência de duração e processa mesmo assim."""
-        return self._requeue(song_id, force=True, error=None)
 
     def _separate(self, meta: dict, d: Path) -> None:
         """MVSEP (nuvem) se configurado. Se falhar, NÃO cai sozinho para o PC: a música para com
@@ -496,32 +509,8 @@ class Pipeline:
     def _process(self, meta: dict) -> None:
         d = song_dir(meta["id"])
 
-        # 0) Validação de duração antes de baixar: DESLIGADA por padrão (bloqueava músicas sem
-        #    letra na base). A letra agora é escolhida depois; ver lyrics.auto_lrc.
-        if BLOCK_ON_MISMATCH and ("check" not in meta or (not meta["check"]["ok"] and not meta.get("force"))):
-            self._set(meta, "checking")
-            if meta.get("lyrics_id") and meta.get("duration"):
-                # veio da busca "word sync": letra e duração já casadas, só busca a letra escolhida
-                lr = lyrics.lrclib_get(meta["lyrics_id"])
-                diff = abs(lr["duration"] - meta["duration"]) if lr else None
-                chk = lyrics.DurationCheck(bool(lr) and diff <= DURATION_TOL, 1, lr, diff,
-                                           "Letra escolhida na busca." if lr else "Letra não encontrada.")
-            else:
-                if not (d / "original.wav").exists() or not meta.get("duration"):   # já baixado: usa o que tem
-                    meta.update({k: v for k, v in youtube.probe(meta["id"]).items() if v})
-                chk = lyrics.check_duration(meta, DURATION_TOL)
-            meta["check"] = {"ok": chk.ok, "diff": chk.diff, "candidates": chk.candidates,
-                             "lyrics_duration": chk.best and chk.best["duration"], "message": chk.message}
-            if chk.ok and chk.best and not (d / "lyrics.lrc").exists():   # nunca sobrescreve edição manual
-                d.mkdir(parents=True, exist_ok=True)
-                (d / "lyrics.lrc").write_text(chk.best["lrc"], encoding="utf-8")
-                meta["lyrics_source"] = "lrclib"
-            save(meta)
-            if not chk.ok and not meta.get("force"):
-                self._set(meta, "mismatch", error=chk.message)
-                return
-
-        if not (d / "original.wav").exists():
+        stems_ok = stems_ready(d)
+        if not stems_ok and not (d / "original.wav").exists():
             self._set(meta, "downloading")
             stop = lambda: self.checkpoint(meta["id"])
             report = self._reporter(meta, "downloading")
@@ -529,10 +518,11 @@ class Pipeline:
             if meta.get("title") not in (None, meta["id"]):
                 got.pop("title", None)            # mantém o título que veio da busca
             meta.update(got)
+            if not meta.get("names_edited"):      # corrigido à mão durante o download: não mexe
+                meta.update(names.clean(meta))
             save(meta)
 
         dur = meta.get("duration") or 240
-        stems_ok = all((d / f"{s}.wav").exists() for s in STEMS)
         # Separação SÓ quando as faixas não existem. Letra, transcrição e realinhamento nunca
         # passam por aqui com as faixas prontas — logo nunca disparam envio ao MVSEP.
         if not stems_ok and not meta.get("transcribe"):
@@ -596,4 +586,6 @@ class Pipeline:
         except Exception:
             traceback.print_exc()                # não impede a música de ficar pronta (refaz ao tocar)
 
+        # O áudio original só serve para separar; com as 3 faixas prontas é ~50 MB parados por música.
+        (d / "original.wav").unlink(missing_ok=True)
         self._set(meta, "ready", error=None)

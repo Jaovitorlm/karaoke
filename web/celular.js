@@ -13,7 +13,7 @@
 
   function msg(text, bad) {
     $("#msg").textContent = text || "";
-    $("#msg").style.color = bad ? "#ff8d90" : "";
+    $("#msg").style.color = bad ? "#ff7a7a" : "";
   }
   function titleOf(s) { return s.track || s.title || "Música"; }
   function artistOf(s) { return s.artist || (s.channel || "").replace(/ - Topic$/, ""); }
@@ -44,9 +44,10 @@
           : (pos < 0 ? '<button class="btn small primary" data-id="' + id + '" data-act="next">Próxima</button>' : "") +
             '<button class="btn small" data-id="' + id + '" data-act="now">Trocar agora</button>';
       }
-      return '<li class="card ' + (on || pos >= 0 ? "mine " : "") + (ok && !on && busy && pos < 0 ? "two" : "") + '"><img src="' + esc(thumb(s)) + '" alt=""><div><div class="t">' +
+      return '<li class="card ' + (on || pos >= 0 ? "mine " : "") + (ok && !on && busy && pos < 0 ? "two" : "") + '"><img loading="lazy" src="' + esc(thumb(s)) + '" alt=""><div><div class="t">' +
         esc(titleOf(s)) + '</div><div class="sub">' + esc(artistOf(s)) + (s.duration ? " · " + K.fmtTime(s.duration) : "") +
-        "</div>" + (state ? '<div class="state ' + (on || pos >= 0 ? "ok" : s.status === "error" ? "bad" : "") + '">' + esc(state) + "</div>" : "") +
+        "</div>" + (state ? '<div class="state ' + (on || pos >= 0 ? "ok" : s.status === "error" ? "bad" : "") + '"' +
+          (K.ACTIVE.indexOf(s.status) >= 0 ? ' data-prog="' + id + '"' : "") + ">" + esc(state) + "</div>" : "") +
         '</div><div class="actions">' + acts + "</div></li>";
     }).join("") || '<li class="muted small">' + (q ? "Nenhuma na biblioteca com esse nome. Toque em Buscar para adicionar." : "Nenhuma música ainda. Busque acima.") + "</li>";
   }
@@ -155,7 +156,7 @@
       var have = byId(r.id);
       return '<li class="card"><img src="' + esc(r.thumbnail) + '" alt=""><div><div class="t">' + esc(r.title) +
         '</div><div class="sub">' + esc(r.artist || r.channel || "") + (r.duration ? " · " + K.fmtTime(r.duration) : "") +
-        "</div>" + (have ? '<div class="state ok">' + (have.status === "ready" ? "Já está na biblioteca" : esc(K.describe(have))) + "</div>" : "") +
+        "</div>" + (have ? '<div class="state ok"' + (have.status === "ready" ? ">Já está na biblioteca" : ' data-prog="' + esc(have.id) + '">' + esc(K.describe(have))) + "</div>" : "") +
         '</div><div class="actions">' + (have ? "" : '<button class="btn small primary" data-r="' + i + '">Adicionar</button>') + "</div></li>";
     }).join("");
   }
@@ -189,7 +190,15 @@
   }
   var soon = 0;
   function refreshSoon() { clearTimeout(soon); soon = setTimeout(refresh, 1000); }
-  K.listen({ status: refreshSoon, progress: refreshSoon, deleted: refreshSoon, tv: refresh }, refresh);
+  // Progresso: só troca o texto da música que andou. Antes cada evento (~3 por segundo) fazia
+  // cada celular baixar a biblioteca inteira de novo.
+  function onProgress(ev) {
+    var s = byId(ev.id), els = document.querySelectorAll('[data-prog="' + ev.id + '"]');
+    if (!s || !els.length || s.status !== ev.status) return refreshSoon();
+    s.progress = ev.progress; s.eta = ev.eta; s.ahead = ev.ahead; s.mvsep = ev.mvsep;
+    for (var i = 0; i < els.length; i++) els[i].textContent = K.describe(s);
+  }
+  K.listen({ status: refreshSoon, progress: onProgress, deleted: refreshSoon, tv: refresh }, refresh);
   refresh();
   setInterval(refresh, 30000);
 })();

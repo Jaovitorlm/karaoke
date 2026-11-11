@@ -1,13 +1,12 @@
-"""Obtém letra sincronizada (.lrc): primeiro busca online, depois transcreve com Whisper."""
-import json
+"""Obtém letra sincronizada (.lrc): busca no LRCLIB; sem letra lá, transcreve com o Whisper."""
 import re
 import unicodedata
-import urllib.parse
-import urllib.request
-from dataclasses import dataclass
 from pathlib import Path
 
 from .config import WHISPER_MODEL
+from .net import get_json
+
+LRCLIB = "https://lrclib.net/api"
 
 _NOISE = re.compile(
     r"[\(\[][^\)\]]*(official|oficial|video|vídeo|audio|áudio|lyric|letra|clipe|hd|4k|remaster|"
@@ -24,9 +23,12 @@ def _clean(s: str) -> str:
 
 
 def guess_artist_track(meta: dict) -> tuple[str | None, str]:
-    if meta.get("artist") and meta.get("track"):
-        return meta["artist"].split(",")[0].strip(), meta["track"]
+    artist = (meta.get("artist") or "").split(",")[0].strip()
+    if artist and meta.get("track"):
+        return artist, meta["track"]
     title = _clean(meta.get("title") or "")
+    if artist:                        # artista conhecido: o título é só o nome da música (names.clean)
+        return artist, title
     if " - " in title:
         artist, track = title.split(" - ", 1)
         return artist.strip(), track.strip()
@@ -36,22 +38,11 @@ def guess_artist_track(meta: dict) -> tuple[str | None, str]:
     return None, title
 
 
-def guess_query(meta: dict) -> str:
-    artist, track = guess_artist_track(meta)
-    return f"{artist} {track}" if artist else track
-
-
 def lrclib_search(params: dict) -> list[dict]:
     """Letras SINCRONIZADAS do LRCLIB: [{artist, track, duration, lrc}]."""
-    req = urllib.request.Request(
-        "https://lrclib.net/api/search?" + urllib.parse.urlencode(params),
-        headers={"User-Agent": "karaoke-local/0.1"},
-    )
-    with urllib.request.urlopen(req, timeout=15) as r:
-        data = json.load(r)
     return [{"id": x.get("id"), "artist": x.get("artistName"), "track": x.get("trackName"),
              "duration": float(x.get("duration") or 0), "lrc": x["syncedLyrics"]}
-            for x in data if x.get("syncedLyrics") and x.get("duration")]
+            for x in get_json(f"{LRCLIB}/search", params) if x.get("syncedLyrics") and x.get("duration")]
 
 
 def _preview(text: str, n: int = 2) -> str:
@@ -61,12 +52,8 @@ def _preview(text: str, n: int = 2) -> str:
 
 def lrclib_search_all(query: str) -> list[dict]:
     """Para a tela "Escolha a letra": sincronizadas E sem tempo (o alinhador sincroniza texto puro)."""
-    req = urllib.request.Request("https://lrclib.net/api/search?" + urllib.parse.urlencode({"q": query}),
-                                 headers={"User-Agent": "karaoke-local/0.1"})
-    with urllib.request.urlopen(req, timeout=15) as r:
-        data = json.load(r)
     out = []
-    for x in data:
+    for x in get_json(f"{LRCLIB}/search", {"q": query}):
         if x.get("instrumental") or not (x.get("syncedLyrics") or x.get("plainLyrics")):
             continue
         out.append({"id": x["id"], "artist": x.get("artistName"), "track": x.get("trackName"),
@@ -77,11 +64,9 @@ def lrclib_search_all(query: str) -> list[dict]:
 
 
 def lrclib_text(lyrics_id: int) -> tuple[str, bool]:
-    """Texto da letra escolhida: a sincronizada se houver, senão a sem tempo. (texto, sincronizada?)"""
-    req = urllib.request.Request(f"https://lrclib.net/api/get/{int(lyrics_id)}",
-                                 headers={"User-Agent": "karaoke-local/0.1"})
-    with urllib.request.urlopen(req, timeout=15) as r:
-        x = json.load(r)
+    """Texto de uma letra do LRCLIB pelo id: a sincronizada se houver, senão a sem tempo.
+    Devolve (texto, sincronizada?)."""
+    x = get_json(f"{LRCLIB}/get/{int(lyrics_id)}")
     if x.get("syncedLyrics"):
         return x["syncedLyrics"], True
     if x.get("plainLyrics"):
@@ -101,9 +86,9 @@ def auto_lrc(meta: dict, tol: float) -> tuple[str, str] | None:
       2) LRCLIB sem tempo, mesmo artista e música, duração compatível — o alinhador sincroniza
     (a 3ª opção, transcrever com o Whisper, fica com o pipeline)."""
     try:
-        if meta.get("lyrics_id"):
-            lr = lrclib_get(meta["lyrics_id"])
-            return (lr["lrc"], "lrclib") if lr else None
+        if meta.get("lyrics_id"):         # letra já casada com o vídeo na busca "word sync"
+            text, synced = lrclib_text(meta["lyrics_id"])
+            return (text, "lrclib") if synced else None
         artist, track = guess_artist_track(meta)
         dur = meta.get("duration")
         cands = lrclib_search({"track_name": track, "artist_name": artist} if artist else {"q": track})
@@ -120,72 +105,9 @@ def auto_lrc(meta: dict, tol: float) -> tuple[str, str] | None:
                 continue
             text, _ = lrclib_text(c["id"])
             return text, "lrclib (sem tempo, alinhada)"
-    except Exception:
-        pass
+    except Exception as e:                # LRCLIB fora do ar: segue para a transcrição, mas avisa
+        print(f"[letra] busca no LRCLIB falhou ({type(e).__name__}: {e}); vai transcrever com o Whisper")
     return None
-
-
-def lrclib_get(lyrics_id: int) -> dict | None:
-    """Uma letra específica do LRCLIB pelo id (a que a busca casou com o vídeo)."""
-    req = urllib.request.Request(f"https://lrclib.net/api/get/{int(lyrics_id)}",
-                                 headers={"User-Agent": "karaoke-local/0.1"})
-    with urllib.request.urlopen(req, timeout=15) as r:
-        x = json.load(r)
-    if not x.get("syncedLyrics"):
-        return None
-    return {"id": x["id"], "artist": x.get("artistName"), "track": x.get("trackName"),
-            "duration": float(x.get("duration") or 0), "lrc": x["syncedLyrics"]}
-
-
-@dataclass
-class DurationCheck:
-    ok: bool                      # pode seguir?
-    candidates: int               # quantas letras sincronizadas a base tem para a música
-    best: dict | None = None      # candidato de duração mais próxima
-    diff: float | None = None     # |vídeo - letra| em segundos
-    message: str = ""
-
-
-def check_duration(meta: dict, tol: float) -> DurationCheck:
-    """Compara a duração do vídeo com as versões da letra no LRCLIB, antes de baixar/processar."""
-    artist, track = guess_artist_track(meta)
-    params = {"track_name": track, "artist_name": artist} if artist else {"q": track}
-    cands = lrclib_search(params)
-    if not cands and artist:
-        cands = lrclib_search({"q": f"{artist} {track}"})
-    dur = meta.get("duration")
-    if not cands or not dur:
-        return DurationCheck(True, len(cands), message="Letra não encontrada na base; segue sem validar.")
-    best = min(cands, key=lambda c: abs(c["duration"] - dur))
-    diff = abs(best["duration"] - dur)
-    if diff <= tol:
-        return DurationCheck(True, len(cands), best, diff, f"Duração confere (Δ {diff:.1f}s).")
-    fmt = lambda s: f"{int(s // 60)}:{int(s % 60):02d}"
-    return DurationCheck(
-        False, len(cands), best, diff,
-        f"Vídeo tem {fmt(dur)}, mas a letra mais próxima na base tem {fmt(best['duration'])} "
-        f"(Δ {diff:.0f}s). Provavelmente é outra versão (clipe, ao vivo, edit de rádio).",
-    )
-
-
-def fetch_lrc(meta: dict) -> str | None:
-    try:
-        artist, track = guess_artist_track(meta)
-        cands = lrclib_search({"track_name": track, "artist_name": artist} if artist else {"q": track})
-        dur = meta.get("duration")
-        if cands and dur:
-            best = min(cands, key=lambda c: abs(c["duration"] - dur))
-            if abs(best["duration"] - dur) <= 8:
-                return best["lrc"]
-    except Exception:
-        pass
-    import syncedlyrics
-
-    try:
-        lrc = syncedlyrics.search(guess_query(meta), synced_only=True)
-    except Exception:
-        return None
-    return lrc if lrc and re.search(r"\[\d+:\d+", lrc) else None
 
 
 def _ts(t: float) -> str:
@@ -244,7 +166,8 @@ def transcribe_lrc(vocals: Path, on_progress=None, with_quality: bool = False):
 
     try:
         text, probs = run("cuda", "float16")
-    except Exception:  # sem CUDA/cuBLAS para o ctranslate2 → CPU
+    except Exception as e:  # sem CUDA/cuBLAS para o ctranslate2 → CPU (bem mais lento: fica registrado)
+        print(f"[whisper] falhou na GPU ({type(e).__name__}: {e}); transcrevendo na CPU")
         text, probs = run("cpu", "int8")
     return (text, _quality(probs)) if with_quality else text
 
@@ -261,14 +184,3 @@ def _quality(probs: list[float]) -> dict:
     ok = mean >= 0.6 and low <= 0.25
     return {"score": score, "low_words_pct": round(100 * low), "words": len(probs), "ok": ok,
             "label": "Boa" if ok else "Revisar: o Whisper ficou em dúvida em várias palavras"}
-
-
-def prepare(song_dir: Path, meta: dict) -> str:
-    """Grava song_dir/lyrics.lrc e retorna a origem ('online' ou 'whisper')."""
-    lrc = fetch_lrc(meta)
-    source = "online"
-    if not lrc:
-        lrc = transcribe_lrc(song_dir / "lead.wav")
-        source = "whisper"
-    (song_dir / "lyrics.lrc").write_text(lrc, encoding="utf-8")
-    return source

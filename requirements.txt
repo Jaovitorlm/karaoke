@@ -11,9 +11,6 @@ yt-dlp[default]>=2025.11.12
 audio-separator[gpu]>=0.30
 audioread  # importado pelo audio-separator, mas opcional no librosa recente
 
-# Letras sincronizadas (LRCLIB, Musixmatch, NetEase...)
-syncedlyrics>=1.0
-
 # Whisper: transcreve a letra quando não há .lrc e dá a "2ª opinião" nas linhas que o
 # alinhador CTC não reconhece. Na GPU ele precisa da cuBLAS da CUDA 12 (o torch usa a 13).
 faster-whisper>=1.0

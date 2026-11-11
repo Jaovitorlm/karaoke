@@ -57,6 +57,13 @@ NEG = -1e30
 _model = None
 
 
+def _vocab() -> dict[str, int]:
+    """Letras que o modelo conhece: {'-': 0 (blank), 'a': 1, ...}. Não carrega o modelo."""
+    import torchaudio
+
+    return torchaudio.pipelines.MMS_FA.get_dict(star=None)
+
+
 def _load():
     global _model
     if _model is None:
@@ -66,9 +73,18 @@ def _load():
         bundle = torchaudio.pipelines.MMS_FA
         device = "cuda" if torch.cuda.is_available() else "cpu"
         model = bundle.get_model(with_star=False).to(device).eval()
-        vocab = bundle.get_dict(star=None)          # {'-': 0 (blank), 'a': 1, ...}
-        _model = (model, vocab, device)
+        _model = (model, device)
     return _model
+
+
+def _cached(wav: Path, name: str) -> Path | None:
+    """cache/<name> se foi gerado depois do áudio (a voz não muda entre um realinhamento e outro:
+    só a letra). Sem isso, corrigir uma palavra refazia ~1 min de GPU."""
+    f = wav.parent / "cache" / name
+    try:
+        return f if f.stat().st_mtime >= wav.stat().st_mtime else None
+    except OSError:
+        return None
 
 
 def unload() -> None:
@@ -142,10 +158,16 @@ def parse_lyrics(text: str, vocab: dict[str, int]) -> list[Line]:
 # ----------------------------------------------------------------------------- áudio
 def emissions(wav: Path) -> tuple[np.ndarray, np.ndarray]:
     """Retorna (log-probs [T, C], energia RMS [T]) a 50 quadros/s."""
+    if hit := _cached(wav, "emissions.npz"):
+        try:
+            with np.load(hit) as z:
+                return z["em"], z["rms"]
+        except Exception:                     # arquivo pela metade: recalcula
+            pass
     import librosa
     import torch
 
-    model, _, device = _load()
+    model, device = _load()
     y, _ = librosa.load(wav, sr=SR, mono=True)
     chunk, pad = 30 * SR, 1 * SR
     parts = []
@@ -163,6 +185,14 @@ def emissions(wav: Path) -> tuple[np.ndarray, np.ndarray]:
     rms = np.pad(rms, (0, max(0, len(em) - len(rms))))[: len(em)]
     if device == "cuda":
         torch.cuda.empty_cache()
+    out = wav.parent / "cache" / "emissions.npz"
+    try:
+        out.parent.mkdir(exist_ok=True)
+        tmp = out.with_name("emissions.tmp.npz")
+        np.savez_compressed(tmp, em=em, rms=rms)                          # ~1 MB por música
+        tmp.replace(out)
+    except OSError:
+        pass
     return em, rms
 
 
@@ -562,10 +592,17 @@ def _whisper_words(wav: Path) -> list[tuple]:
     """Palavras ouvidas pelo Whisper na música INTEIRA: [(texto normalizado, início, fim, prob)].
     Uma transcrição só: com trechos curtos o Whisper fica sem contexto e erra (testado: em 10 s
     ouviu só 1 palavra; com contexto ouviu o verso todo, nos tempos certos)."""
+    from .config import WHISPER_MODEL
+
+    if hit := _cached(wav, "whisper_words.json"):
+        try:
+            saved = json.loads(hit.read_text(encoding="utf-8"))
+            if saved.get("model") == WHISPER_MODEL:
+                return [tuple(w) for w in saved["words"]]
+        except (OSError, ValueError, KeyError):
+            pass
     import librosa
     from faster_whisper import WhisperModel
-
-    from .config import WHISPER_MODEL
 
     y, _ = librosa.load(wav, sr=SR, mono=True)
 
@@ -577,9 +614,19 @@ def _whisper_words(wav: Path) -> list[tuple]:
                 for s in segs for w in (s.words or []) if _wnorm(w.word)]
 
     try:
-        return transcribe("cuda", "float16")
-    except Exception:
-        return transcribe("cpu", "int8")
+        words = transcribe("cuda", "float16")
+    except Exception as e:                    # bem mais lento: fica registrado o motivo
+        print(f"[aligner] Whisper falhou na GPU ({type(e).__name__}: {e}); transcrevendo na CPU")
+        words = transcribe("cpu", "int8")
+    out = wav.parent / "cache" / "whisper_words.json"
+    try:
+        out.parent.mkdir(exist_ok=True)
+        tmp = out.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"model": WHISPER_MODEL, "words": words}), encoding="utf-8")
+        tmp.replace(out)
+    except OSError:
+        pass
+    return words
 
 
 def whisper_refine(song_dir: Path, result: list[dict], vmask: np.ndarray, on_line=None) -> int:
@@ -646,7 +693,7 @@ def whisper_refine(song_dir: Path, result: list[dict], vmask: np.ndarray, on_lin
 def align(song_dir: Path, on_line: Callable[[int, int, dict], None] | None = None) -> dict:
     """Alinha lyrics.lrc com lead.wav. `on_line(i, total, line_dict)` é chamado a cada linha pronta
     (roda na thread do worker; quem publica para a interface é o callback)."""
-    _, vocab, _ = _load()
+    vocab = _vocab()
     lines = [l for l in parse_lyrics((song_dir / "lyrics.lrc").read_text(encoding="utf-8"), vocab) if l.words]
     em, rms = emissions(song_dir / "lead.wav")
     T = len(em)

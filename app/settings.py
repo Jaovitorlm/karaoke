@@ -20,8 +20,16 @@ def load_raw() -> dict:
     try:   # utf-8-sig: um settings.json salvo pelo PowerShell/Bloco de Notas vem com BOM — lido
         #    como utf-8 puro dava erro, as configurações "sumiam" e o próximo salvar apagava a chave
         return json.loads(PATH.read_text(encoding="utf-8-sig"))
-    except (FileNotFoundError, ValueError):
+    except (OSError, ValueError):
         return {}
+
+
+def _write(data: dict) -> None:
+    """Grava por arquivo temporário: quem lê no meio nunca vê o settings.json pela metade (lido
+    assim ele parecia vazio e a separação caía para "local" sem avisar)."""
+    tmp = PATH.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    tmp.replace(PATH)
 
 
 def remember_premium_only(variant: str) -> None:
@@ -31,7 +39,7 @@ def remember_premium_only(variant: str) -> None:
         blocked = set(data.get("mvsep_premium_only", []))
         blocked.add(variant)
         data["mvsep_premium_only"] = sorted(blocked)
-        PATH.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        _write(data)
 
 
 def save(update: dict) -> dict:
@@ -43,9 +51,7 @@ def save(update: dict) -> dict:
             data["mvsep_key"] = update["mvsep_key"].strip()
         if update.get("mvsep_premium") is not None:
             data["mvsep_premium"] = bool(update["mvsep_premium"])
-        tmp = PATH.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
-        tmp.replace(PATH)
+        _write(data)
     return data
 
 
