@@ -140,20 +140,44 @@ def probe(url_or_id: str) -> dict:
 _audio_cache: dict[str, tuple[float, str]] = {}
 
 
+_BROWSER = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                          "Chrome/130.0 Safari/537.36", "Range": "bytes=0-"}
+
+
+def _plays_now(url: str) -> bool:
+    """O link responde a um pedido como o do <audio> do navegador?"""
+    import urllib.request
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=_BROWSER), timeout=10) as r:
+            return r.status in (200, 206)
+    except Exception:
+        return False
+
+
 def audio_url(vid: str) -> str:
     """Link direto do áudio (para prévia). O link do googlevideo vale ~6 h e é preso ao IP,
-    que é o mesmo do navegador por ser tudo local."""
+    que é o mesmo do navegador por ser tudo local.
+
+    O YouTube entrega vários links de áudio para o mesmo vídeo, e os de melhor qualidade são
+    recusados (403) nos primeiros segundos — é o tempo do anúncio, que o download espera e a
+    prévia não pode. Por isso testa do melhor para o pior e devolve o primeiro que toca agora."""
     import time
     hit = _audio_cache.get(vid)
     if hit and time.time() - hit[0] < 3 * 3600:
         return hit[1]
     try:
-        with yt_dlp.YoutubeDL({**_BASE, "format": "bestaudio[ext=m4a]/bestaudio"}) as ydl:
+        with yt_dlp.YoutubeDL(_BASE) as ydl:
             info = ydl.extract_info(f"https://www.youtube.com/watch?v={vid}", download=False)
     except Exception as err:
         raise _friendly(err) from err
-    _audio_cache[vid] = (time.time(), info["url"])
-    return info["url"]
+    audio = [f for f in info.get("formats") or [] if f.get("url") and f.get("protocol") == "https"
+             and f.get("vcodec") == "none" and f.get("acodec") not in (None, "none")]
+    audio.sort(key=lambda f: (f.get("ext") == "m4a", f.get("abr") or 0), reverse=True)   # m4a toca em tudo
+    for f in audio:
+        if _plays_now(f["url"]):
+            _audio_cache[vid] = (time.time(), f["url"])
+            return f["url"]
+    raise RuntimeError("O YouTube não liberou nenhum link de áudio para a prévia.")
 
 
 def _music_search(query: str, limit: int) -> list[dict]:
