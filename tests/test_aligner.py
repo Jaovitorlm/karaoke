@@ -55,3 +55,14 @@ def test_settle_reencaixa_verso_fora_de_ordem_sem_mexer_nos_bons():
 def test_enhanced_lrc():
     out = aligner.to_enhanced_lrc([_line(61.5, 63.5)])
     assert out == "[01:01.50]<01:01.50>p0 <01:02.50>p1 <01:03.50>"
+
+
+def test_deslocamento_local_corrige_trecho_e_ignora_verso_isolado():
+    # letra inteira 12 s atrasada (versos medidos ≈ -12), um verso sem medida e um fora de ordem
+    deltas = [-12.0, -11.8, None, -12.1, 9.0, -11.9, -12.0]
+    assert all(abs(o + 12) < 0.2 for o in aligner._local_shifts(deltas))
+
+
+def test_deslocamento_pequeno_ou_sem_medidas_nao_mexe():
+    assert aligner._local_shifts([0.7, 0.6, 0.8, 0.7]) == [0.0] * 4       # atraso normal do .lrc
+    assert aligner._local_shifts([-12.0, None, None]) == [0.0] * 3         # poucas medidas

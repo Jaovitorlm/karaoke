@@ -7,8 +7,9 @@ Saída:    lyrics.json  {lines: [{start, end, text, conf, words: [{text, start, 
 Estratégia:
  1. Emissões CTC (log-probabilidade de cada letra a cada 20 ms) da música inteira, uma única
     passada do modelo em blocos de 30 s.
- 2. Âncoras de linha: tempos do .lrc; sem eles, um alinhamento global monotônico da letra
-    inteira (não pode "pular" para outro refrão porque consome o texto em ordem).
+ 2. Âncoras de linha: um alinhamento global monotônico da letra inteira (não pode "pular" para
+    outro refrão porque consome o texto em ordem). Sem tempos no .lrc, ele dá as âncoras; com
+    tempos, mede o deslocamento de cada trecho e corrige os que estão fora (.lrc de outra versão).
  3. Cada linha é realinhada sozinha numa janela [início-1s, próxima linha+1s].
  4. Robustez:
     - estado "coringa" entre palavras e nas bordas: absorve improvisos, respiros e ad-libs
@@ -52,6 +53,9 @@ RESERVE_PER_WORD = 0.25       # espaço (s) que a nota esticada deixa para cada 
 MIN_FILL = 0.1                # duração mínima (s) de uma palavra encaixada por interpolação
 MIN_WORD = 0.08               # duração mínima (s) de qualquer palavra, se couber antes da próxima
 CLOSE_CONF = 0.3              # verso com confiança >= isso é "fechado": o seguinte começa depois dele
+SHIFT_MIN = 1.5               # trecho do .lrc deslocado mais que isso (s) em relação à voz é corrigido
+SHIFT_CONF = 0.5              # confiança mínima de um verso no alinhamento global para medir o deslocamento
+SHIFT_SPAN = 5                # versos vizinhos de cada lado na mediana do deslocamento local
 NEG = -1e30
 
 _model = None
@@ -273,6 +277,41 @@ def _align_words(em: np.ndarray, words: list[Word], f_off: int) -> bool:
 # ----------------------------------------------------------------------------- pós-processamento
 def _reliable(w: Word) -> bool:
     return bool(w.frames) and w.conf >= MIN_WORD_CONF and not w.backing
+
+
+def _local_shifts(deltas: list[float | None]) -> list[float]:
+    """Deslocamento de cada verso = mediana dos deslocamentos medidos nos vizinhos (±SHIFT_SPAN).
+    Um verso sozinho discordando (refrão fora de ordem) não move nada; menos de 3 medidas = 0."""
+    out = []
+    for k in range(len(deltas)):
+        near = [d for d in deltas[max(0, k - SHIFT_SPAN):k + SHIFT_SPAN + 1] if d is not None]
+        off = float(np.median(near)) if len(near) >= 3 else 0.0
+        out.append(off if abs(off) >= SHIFT_MIN else 0.0)
+    return out
+
+
+def _correct_anchors(em: np.ndarray, lines: list[Line]) -> int:
+    """Os tempos do .lrc podem ser de outra gravação (intro mais longa, ao vivo, cópia errada no
+    LRCLIB) e a janela de cada verso só procura a poucos segundos da âncora. Alinha a letra
+    inteira de uma vez pelo áudio (em ordem, então não troca refrões), mede o deslocamento de
+    cada verso e corrige as âncoras pelo deslocamento local. Devolve quantas âncoras mudaram."""
+    words = [w for l in lines for w in l.words]
+    if not _align_words(em, words, 0):
+        return 0
+    deltas = []
+    for l in lines:
+        rel = [w for w in l.words if _reliable(w)]
+        conf = float(np.mean([w.conf for w in l.words if w.frames])) if rel else 0.0
+        deltas.append(rel[0].frames[0] * FRAME - l.anchor if conf >= SHIFT_CONF else None)
+    for w in words:
+        w.frames, w.conf = None, 0.0
+    moved, prev = 0, 0.0
+    for l, off in zip(lines, _local_shifts(deltas)):
+        if off:
+            l.anchor, moved = l.anchor + off, moved + 1
+        l.anchor = max(0.0, prev, l.anchor)          # mantém a ordem nas emendas entre trechos
+        prev = l.anchor
+    return moved
 
 
 def _extend_melisma(words: list[Word], rms: np.ndarray, limit_frame: int, thr: float) -> None:
@@ -716,6 +755,8 @@ def align(song_dir: Path, on_line: Callable[[int, int, dict], None] | None = Non
             last = l.anchor
         for w in all_words:
             w.frames, w.conf = None, 0.0
+    elif n := _correct_anchors(em, lines):
+        print(f"[aligner] {n} verso(s) do .lrc fora de tempo; âncoras corrigidas pelo áudio")
 
     # 3) linha a linha, com as linhas vizinhas como CONTEXTO: o texto de i-1, i e i+1 é alinhado
     #    junto e só as palavras da linha i são aproveitadas. Assim um refrão repetido na linha
