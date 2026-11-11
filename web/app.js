@@ -236,7 +236,9 @@ class Scorer {
     this.reset();
   }
   reset() { this.hits = 0; this.total = 0; this.trail = []; }
-  get score() { return this.total > 20 ? Math.round((100 * this.hits) / this.total) : null; }
+  // Acertar 85% das notas já é nota máxima (ninguém repete o cantor nota por nota); abaixo disso
+  // cai na mesma proporção: 68% de acerto = 80, 42,5% = 50.
+  get score() { return this.total > 20 ? Math.min(100, Math.round((100 * this.hits) / this.total / 0.85)) : null; }
   refAt(t) { const m = this.ref?.[Math.round(t / this.hop)]; return m == null ? null : m + this.semitones; }
   tick(t, sung) {
     if (!this.ref) return;
