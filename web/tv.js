@@ -240,20 +240,60 @@
     num.textContent = "0";
     box.className = "";
     box.hidden = false;
+    fx.roll();
     function tick() {
       if (st.phase !== "score" || st.song !== song) return;
       var u = Math.min(1, (Date.now() - t0) / SCORE_COUNT_MS);
       num.textContent = Math.round(target * (1 - Math.pow(1 - u, 3)));      // rápido no começo, freia no fim
       if (u < 1) return requestAnimationFrame(tick);
       box.className = "done";
+      fx.cheer();
       st.scoreTimer = setTimeout(advance, SCORE_HOLD_MS);
     }
     requestAnimationFrame(tick);
   }
   function hideScore() {
     clearTimeout(st.scoreTimer);
+    fx.stop();
     $("#score").hidden = true;
   }
+
+  /* ------------------------ rufar de tambores e aplausos ------------------------ */
+  // Gravações de domínio público (Wikimedia Commons) em web/sons/: enquanto a nota sobe toca um
+  // rufar que cresce e termina num prato bem quando o número fixa (rufar.mp3 tem o prato aos 3,5 s
+  // = SCORE_COUNT_MS); aí entram os aplausos.
+  var fx = (function () {
+    var ctx = null, buf = {}, out = null;
+    function init() {                       // chamado no toque inicial (o navegador exige um gesto)
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!ctx) {
+        ctx = new AC();
+        ["rufar", "aplausos"].forEach(function (n) {
+          fetch("sons/" + n + ".mp3").then(function (r) { return r.arrayBuffer(); })
+            .then(function (a) { return new Promise(function (ok, no) { ctx.decodeAudioData(a, ok, no); }); })
+            .then(function (b) { buf[n] = b; }).catch(function () {});
+        });
+      }
+      if (ctx.state === "suspended") ctx.resume();
+    }
+    function play(n, stopOld) {
+      if (!ctx || !buf[n]) return;
+      if (stopOld) stop();
+      if (!out) { out = ctx.createGain(); out.gain.value = 0.8; out.connect(ctx.destination); }
+      var s = ctx.createBufferSource();
+      s.buffer = buf[n];
+      s.connect(out);
+      s.start();
+    }
+    function stop() { if (out) { out.disconnect(); out = null; } }
+    return {
+      init: init,
+      roll: function () { play("rufar", true); },
+      cheer: function () { play("aplausos", false); },      // o prato do rufar ainda está soando
+      stop: stop
+    };
+  })();
   audio.addEventListener("error", function () {
     if (!st.song || !audio.getAttribute("src")) return;
     toast("Não consegui carregar o áudio desta música");
@@ -330,6 +370,7 @@
   function unlock() {
     if (st.unlocked) return;
     st.unlocked = true;
+    fx.init();
     $("#unlock").hidden = true;
     var at = st.song ? audio.currentTime : 0;        // som barrado no meio da música: continua dali
     // "abençoa" o elemento de áudio com um gesto: alguns navegadores só liberam assim
