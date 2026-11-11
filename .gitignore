@@ -1,0 +1,6 @@
+.venv/
+__pycache__/
+library/
+models/
+settings.json
+settings.tmp

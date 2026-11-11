@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Karaokê · TV</title>
+  <link rel="stylesheet" href="tv.css">
+</head>
+<body>
+  <div id="tv">
+    <div id="bg"></div>
+    <div id="shade"></div>
+    <div id="viewport"><div id="lines"></div></div>
+    <div id="ball"></div>
+
+    <div id="top">
+      <div id="now"><b id="now-title"></b><span id="now-sub"></span></div>
+      <div id="clock" class="mono"></div>
+    </div>
+    <div id="progress"><i></i></div>
+    <div id="hint">OK: pausar · Voltar: biblioteca</div>
+    <div id="corner">
+      <img id="qr-small" alt="">
+      <div><b>Escolha a sua</b><span>aponte a câmera</span></div>
+    </div>
+
+    <!-- biblioteca + QR code -->
+    <div id="home">
+      <div class="home-left">
+        <h1>🎤 Karaokê</h1>
+        <img id="qr" alt="QR code para entrar pelo celular">
+        <p class="big">Aponte a câmera do celular<br>para escolher ou adicionar músicas</p>
+      </div>
+      <div class="home-right">
+        <div id="genres"></div>
+        <ul id="songs"></ul>
+      </div>
+    </div>
+
+    <div id="intro" hidden>
+      <div class="what" id="intro-title"></div>
+      <div class="who" id="intro-artist"></div>
+      <div class="count" id="intro-count"></div>
+    </div>
+
+    <!-- 1º toque: o navegador só deixa tocar som depois de uma interação -->
+    <div id="unlock">
+      <h1>🎤 Karaokê</h1>
+      <button id="unlock-btn" autofocus>Começar</button>
+      <p>Aperte OK no controle da TV (ou toque na tela) para ligar o som.</p>
+    </div>
+
+    <div id="toast" hidden></div>
+  </div>
+  <script src="common.js"></script>
+  <script src="tv.js"></script>
+</body>
+</html>

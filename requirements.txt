@@ -1,0 +1,27 @@
+# Servidor
+fastapi>=0.115
+uvicorn[standard]>=0.30
+
+# Download do YouTube. O extra [default] traz o yt-dlp-ejs, que (junto com o deno instalado)
+# é obrigatório para o YouTube liberar os formatos de áudio.
+yt-dlp[default]>=2025.11.12
+
+# Separação de stems (modelos UVR/Roformer rodando localmente)
+# GPU NVIDIA: pip install "audio-separator[gpu]"   |  só CPU: "audio-separator[cpu]"
+audio-separator[gpu]>=0.30
+audioread  # importado pelo audio-separator, mas opcional no librosa recente
+
+# Letras sincronizadas (LRCLIB, Musixmatch, NetEase...)
+syncedlyrics>=1.0
+
+# Whisper: transcreve a letra quando não há .lrc e dá a "2ª opinião" nas linhas que o
+# alinhador CTC não reconhece. Na GPU ele precisa da cuBLAS da CUDA 12 (o torch usa a 13).
+faster-whisper>=1.0
+nvidia-cublas-cu12
+
+# QR code da festa (convidados entram pelo celular)
+segno>=1.6
+
+# Extração do "gabarito" de afinação (curva de notas da voz principal)
+librosa>=0.10
+numpy

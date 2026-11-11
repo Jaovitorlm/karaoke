@@ -1,0 +1,331 @@
+/* Tela da TV: biblioteca + QR code; ao escolher uma música (pelo controle da TV ou por um
+   celular), toca um <audio> com a mixagem leve (AAC ~5 MB) e mostra a letra em tela cheia.
+   ES2015 sem async/await nem ?. (Chromium antigo de smart TV). */
+(function () {
+  "use strict";
+  var K = window.K, api = K.api;
+  function $(s) { return document.querySelector(s); }
+  function store(k, v) {
+    try {
+      if (v === undefined) { var x = localStorage.getItem(k); return x == null ? null : JSON.parse(x); }
+      localStorage.setItem(k, JSON.stringify(v));
+    } catch (e) { return null; }
+  }
+
+  var INTRO_SECONDS = 4;
+  var SILENT = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=";
+
+  var audio = new Audio();
+  audio.preload = "auto";
+  var stage = new K.LyricsStage($("#tv"), $("#viewport"), $("#lines"), $("#ball"));
+  stage.emptyText = "Esta música está sem letra";
+
+  var st = {
+    songs: [], list: [], genre: null, sel: 0, unlocked: false,   // list = músicas da aba de gênero atual phase: "home",   // home | loading | intro | playing
+    song: null, mix: "guide", want: false,               // want: deveria estar tocando?
+    delay: store("tvDelay") || 0,                          // atraso do som desta TV/caixa (s)
+    introTimer: 0, pending: null
+  };
+
+  /* ---------------------------------- relógio ---------------------------------- */
+  // currentTime do <audio> anda em degraus (~250 ms em alguns navegadores): interpola entre eles.
+  var clk = { ct: 0, at: 0 };
+  function songTime() {
+    var ct = audio.currentTime, now = performance.now();
+    if (ct !== clk.ct || audio.paused) { clk.ct = ct; clk.at = now; return ct; }
+    return ct + Math.min(0.5, (now - clk.at) / 1000);
+  }
+  function frame() {
+    if (st.phase === "playing" || st.phase === "intro") {
+      var t = songTime();
+      stage.update(t - st.delay);
+      var dur = audio.duration || (st.song && st.song.duration) || 0;
+      $("#clock").textContent = K.fmtTime(t) + " / " + K.fmtTime(dur);
+      $("#progress i").style.width = (dur ? Math.min(100, (t / dur) * 100) : 0) + "%";
+    }
+    requestAnimationFrame(frame);
+  }
+
+  /* ----------------------------------- telas ----------------------------------- */
+  var toastTimer = 0;
+  function toast(msg) {
+    var el = $("#toast");
+    el.textContent = msg;
+    el.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.hidden = true; }, 3000);
+  }
+  function titleOf(s) { return s.track || s.title || "Música"; }
+  function artistOf(s) { return s.artist || (s.channel || "").replace(/ - Topic$/, ""); }
+  function thumb(s) { return s.cover || s.thumbnail || ("https://i.ytimg.com/vi/" + s.id + "/mqdefault.jpg"); }
+  function playable(s) { return s.status === "ready" && !s.needs_lyrics; }
+
+  function renderSongs() {
+    if (st.genre != null && !st.songs.some(function (s) { return (s.genre || "") === st.genre; })) st.genre = null;
+    $("#genres").innerHTML = K.genreTabs(st.songs, st.genre);
+    var list = st.list = st.songs.filter(function (s) { return K.inGenre(s, st.genre); });
+    st.sel = Math.max(0, Math.min(list.length - 1, st.sel));
+    $("#songs").innerHTML = list.length ? list.map(function (s, i) {
+      var sub = playable(s) ? artistOf(s) + (s.duration ? " · " + K.fmtTime(s.duration) : "")
+        : s.status === "ready" ? "Sem letra ainda" : K.describe(s);
+      return '<li data-i="' + i + '" class="' + (i === st.sel ? "sel " : "") + (playable(s) ? "" : "busy") +
+        '"><img src="' + K.esc(thumb(s)) + '" alt=""><div class="txt"><div class="t">' + K.esc(titleOf(s)) +
+        '</div><div class="s">' + K.esc(sub) + "</div></div></li>";
+    }).join("") : '<li class="empty">Nenhuma música ainda. Leia o QR code e adicione a primeira!</li>';
+    var el = $("#songs .sel");
+    if (el && el.scrollIntoView) el.scrollIntoView(false);
+  }
+  // ← → no controle: troca a aba de gênero
+  function moveGenre(d) {
+    var tabs = [null].concat(K.genres(st.songs));
+    if (tabs.length < 2) return;
+    var i = tabs.indexOf(st.genre);
+    st.genre = tabs[(i + d + tabs.length) % tabs.length];
+    st.sel = 0;
+    renderSongs();
+    $("#songs").scrollTop = 0;
+  }
+  $("#genres").addEventListener("click", function (e) {
+    var g = e.target.getAttribute("data-g");
+    if (g == null) return;
+    st.genre = g === "*" ? null : g;
+    st.sel = 0;
+    renderSongs();
+  });
+  function move(d) {
+    if (!st.list.length) return;
+    st.sel = Math.max(0, Math.min(st.list.length - 1, st.sel + d));
+    var items = $("#songs").children;
+    for (var i = 0; i < items.length; i++) items[i].classList.toggle("sel", i === st.sel);
+    var el = items[st.sel];
+    if (el) {      // mantém o item escolhido visível sem depender de scrollIntoView({block})
+      var box = $("#songs");
+      if (el.offsetTop < box.scrollTop) box.scrollTop = el.offsetTop - 8;
+      else if (el.offsetTop + el.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = el.offsetTop + el.offsetHeight - box.clientHeight + 8;
+    }
+  }
+  $("#songs").addEventListener("click", function (e) {
+    var li = e.target;
+    while (li && li.tagName !== "LI") li = li.parentNode;
+    if (!li || li.getAttribute("data-i") == null) return;
+    st.sel = +li.getAttribute("data-i");
+    open(st.list[st.sel]);
+  });
+
+  function report() {
+    api("/api/tv/state", { json: { song_id: st.song ? st.song.id : null, playing: !!st.song && st.want, mix: st.mix } })
+      .catch(function () {});
+  }
+
+  function showHome() {
+    st.phase = "home";
+    $("#home").hidden = false;
+    $("#intro").hidden = true;
+    renderSongs();
+  }
+
+  /* ---------------------------------- tocar ---------------------------------- */
+  function open(song) {
+    if (!song) return;
+    if (!playable(song)) return toast(song.status === "ready" ? "Essa música está sem letra" : "Essa música ainda não está pronta");
+    if (!st.unlocked) { st.pending = song; return; }
+    clearInterval(st.introTimer);
+    audio.pause();
+    st.song = song;
+    st.want = false;
+    st.phase = "loading";
+    $("#now-title").textContent = titleOf(song);
+    $("#now-sub").textContent = artistOf(song);
+    $("#bg").style.backgroundImage = "url('" + (song.cover || ("https://i.ytimg.com/vi/" + song.id + "/hqdefault.jpg")) + "')";
+    $("#intro-title").textContent = titleOf(song);
+    $("#intro-artist").textContent = artistOf(song);
+    $("#intro-count").textContent = "";
+    $("#home").hidden = true;
+    $("#intro").hidden = false;
+    report();
+    Promise.all([
+      api("/api/songs/" + song.id + "/lyrics").catch(function () { return ""; }),
+      api("/api/songs/" + song.id + "/alignment").catch(function () { return null; })
+    ]).then(function (r) {
+      if (st.song !== song) return;
+      stage.setLrc(r[0]);
+      if (r[1]) stage.setAlignment(r[1]);
+      setSource(0);
+      intro(song);
+    });
+  }
+
+  function setSource(at) {
+    audio.src = "/api/songs/" + st.song.id + "/mix?name=" + st.mix;
+    audio.load();
+    var go = function () {
+      audio.removeEventListener("loadedmetadata", go);
+      if (at) audio.currentTime = at;
+      if (st.want) audio.play().catch(blocked);       // pausaram enquanto carregava: fica pausado
+    };
+    audio.addEventListener("loadedmetadata", go);
+  }
+
+  function intro(song) {
+    st.phase = "intro";
+    var n = INTRO_SECONDS;
+    $("#intro-count").textContent = n;
+    st.introTimer = setInterval(function () {
+      n -= 1;
+      if (st.song !== song) return clearInterval(st.introTimer);
+      if (n > 0) { $("#intro-count").textContent = n; return; }
+      startNow();
+    }, 1000);
+  }
+  function startNow() {
+    clearInterval(st.introTimer);
+    $("#intro").hidden = true;
+    st.phase = "playing";
+    st.want = true;
+    audio.play().catch(blocked);
+    report();
+  }
+
+  function blocked(err) {
+    if (err && err.name === "NotAllowedError") {         // navegador barrou o som: pede um toque
+      st.unlocked = false;
+      $("#unlock").hidden = false;
+      $("#unlock-btn").focus();
+    } else if (err && err.name !== "AbortError") {
+      toast("Não consegui tocar: " + err.message);
+    }
+  }
+
+  function stop() {
+    clearInterval(st.introTimer);
+    audio.pause();
+    audio.removeAttribute("src");
+    audio.load();
+    st.song = null;
+    st.want = false;
+    $("#clock").textContent = "";
+    $("#progress i").style.width = "0";
+    showHome();
+    report();
+  }
+
+  // Fim da música (ou "pular"): toca a próxima que pediram pelo celular; sem próxima, volta à biblioteca.
+  function advance() {
+    api("/api/tv/next/take", { json: {} }).then(function (r) {
+      var s = r.song_id && st.songs.filter(function (x) { return x.id === r.song_id; })[0];
+      if (s) open(s); else stop();
+    }).catch(stop);
+  }
+  audio.addEventListener("ended", advance);
+  audio.addEventListener("error", function () {
+    if (!st.song || !audio.getAttribute("src")) return;
+    toast("Não consegui carregar o áudio desta música");
+    setTimeout(stop, 2500);
+  });
+
+  /* --------------------------------- comandos ---------------------------------- */
+  function command(ev) {
+    var c = ev.cmd, v = ev.value;
+    if (c === "open") {
+      var s = st.songs.filter(function (x) { return x.id === v; })[0];
+      if (s) return open(s);
+      return refresh().then(function () {       // adicionada agora há pouco: recarrega e tenta
+        open(st.songs.filter(function (x) { return x.id === v; })[0]);
+      });
+    }
+    if (c === "delay") {
+      st.delay = Math.round((st.delay + (+v || 0)) * 100) / 100;
+      store("tvDelay", st.delay);
+      return toast("Atraso da letra: " + (st.delay > 0 ? "+" : "") + st.delay.toFixed(1) + " s");
+    }
+    if (!st.song) return;
+    if (c === "toggle") c = st.want ? "pause" : "play";
+    if (c === "play") {
+      if (st.phase === "intro") return startNow();
+      st.want = true;
+      audio.play().catch(blocked);
+      report();
+    } else if (c === "pause") {
+      st.want = false;
+      audio.pause();
+      toast("Pausado");
+      report();
+    } else if (c === "stop") {
+      stop();
+    } else if (c === "skip") {
+      advance();
+    } else if (c === "restart") {
+      audio.currentTime = 0;
+    } else if (c === "seek") {
+      audio.currentTime = Math.max(0, audio.currentTime + (+v || 0));
+    } else if (c === "mix" && audio.getAttribute("src") && v !== st.mix && (v === "karaoke" || v === "guide" || v === "original")) {
+      st.mix = v;
+      setSource(audio.currentTime);
+      report();
+      toast(v === "guide" ? "Voz guia ligada" : v === "original" ? "Música original" : "Sem voz guia");
+    }
+  }
+
+  /* -------------------------------- dados / eventos ------------------------------- */
+  function refresh() {
+    return api("/api/songs").then(function (songs) {
+      var selId = st.list[st.sel] && st.list[st.sel].id;
+      st.songs = songs;
+      var list = songs.filter(function (s) { return K.inGenre(s, st.genre); });
+      for (var i = 0; i < list.length; i++) if (list[i].id === selId) st.sel = i;
+      if (st.phase === "home") renderSongs();
+    }).catch(function () {});
+  }
+  var soon = 0;
+  function refreshSoon() { clearTimeout(soon); soon = setTimeout(refresh, 800); }
+
+  /* ---------------------------------- início ---------------------------------- */
+  function unlock() {
+    if (st.unlocked) return;
+    st.unlocked = true;
+    $("#unlock").hidden = true;
+    var at = st.song ? audio.currentTime : 0;        // som barrado no meio da música: continua dali
+    // "abençoa" o elemento de áudio com um gesto: alguns navegadores só liberam assim
+    audio.src = SILENT;
+    var p = audio.play();
+    if (p && p.catch) p.catch(function () {});
+    var el = document.documentElement, fs = el.requestFullscreen || el.webkitRequestFullscreen;
+    if (fs) { try { var r = fs.call(el); if (r && r.catch) r.catch(function () {}); } catch (e) { /* sem tela cheia */ } }
+    if (st.song) { st.phase = "playing"; st.want = true; $("#intro").hidden = true; setSource(at); }
+    else if (st.pending) { var s = st.pending; st.pending = null; open(s); }
+  }
+  $("#unlock-btn").addEventListener("click", unlock);
+  document.addEventListener("keydown", function (e) {
+    var k = e.key || "", code = e.keyCode;
+    var ok = k === "Enter" || k === " " || code === 13;
+    var back = k === "Escape" || k === "Backspace" || k === "GoBack" || k === "BrowserBack" || code === 461 || code === 10009;
+    if (!st.unlocked) { if (ok) { e.preventDefault(); unlock(); } return; }
+    if (st.phase === "home") {
+      if (k === "ArrowDown" || code === 40) { e.preventDefault(); move(1); }
+      else if (k === "ArrowUp" || code === 38) { e.preventDefault(); move(-1); }
+      else if (k === "ArrowRight" || code === 39) { e.preventDefault(); moveGenre(1); }
+      else if (k === "ArrowLeft" || code === 37) { e.preventDefault(); moveGenre(-1); }
+      else if (ok) { e.preventDefault(); open(st.list[st.sel]); }
+      return;
+    }
+    if (ok || k === "MediaPlayPause") { e.preventDefault(); command({ cmd: "toggle" }); }
+    else if (back || k === "MediaStop") { e.preventDefault(); stop(); }
+    else if (k === "ArrowRight" || code === 39) command({ cmd: "seek", value: 10 });
+    else if (k === "ArrowLeft" || code === 37) command({ cmd: "seek", value: -10 });
+    else if (k === "ArrowUp" || code === 38) command({ cmd: "delay", value: 0.1 });
+    else if (k === "ArrowDown" || code === 40) command({ cmd: "delay", value: -0.1 });
+  });
+
+  $("#qr").src = $("#qr-small").src = "/api/qr.svg";
+  showHome();
+  K.listen({
+    status: refreshSoon, deleted: refreshSoon,
+    progress: function () { if (st.phase === "home") refreshSoon(); },
+    tv_cmd: command
+  }, refresh);
+  refresh();
+  report();
+  setInterval(report, 20000);         // sinal de vida: os celulares sabem que há uma TV ligada
+  setInterval(refresh, 30000);
+  requestAnimationFrame(frame);
+})();
