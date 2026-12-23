@@ -20,6 +20,7 @@ ALIASES = {
     "música religiosa": "Gospel", "christian & gospel": "Gospel", "gospel": "Gospel", "cristã e gospel": "Gospel",
     "r&b/soul": "Pop", "pop latino": "Pop", "singer/songwriter": "Pop", "cantor/compositor": "Pop",
     "forro": "Forró", "axé": "Axé", "funk carioca": "Funk", "baile funk": "Funk", "country": "Country",
+    "música para crianças": "Infantil", "children's music": "Infantil", "infantil": "Infantil",
 }
 # Rótulos que não dizem o gênero. "Música latina" entra aqui: o iTunes põe sertanejo antigo nela.
 VAGUE = {"brasileira", "brazilian", "música do mundo", "worldwide", "world", "soundtrack", "trilha sonora",
@@ -49,6 +50,30 @@ def from_library(meta: dict, songs: list[dict]) -> str:
     return collections.Counter(seen).most_common(1)[0][0] if seen else ""
 
 
+def _words(s: str) -> set[str]:
+    s = unicodedata.normalize("NFKD", (s or "").casefold())
+    s = "".join(c for c in s if not unicodedata.combining(c))
+    return set(re.findall(r"\w+", s)) - {"e", "and", "y", "feat", "ft", "part"}
+
+
+def pick(results: list[dict], artist: str = "") -> str:
+    """Gênero mais comum nos resultados do iTunes. Contam só os do próprio artista (regravações e
+    músicas parecidas confundiam), e "Pop" vale metade: o iTunes o usa como rótulo genérico para
+    sertanejo e MPB (César Menotti & Fabiano caía em Pop)."""
+    want = _words(artist)
+    same = [x for x in results if want and (w := _words(x.get("artistName"))) and (want <= w or w <= want)]
+    for group in (same, results):
+        score = collections.Counter()
+        for x in group:
+            name = x.get("primaryGenreName") or ""
+            if name and name.lower() not in VAGUE:
+                name = ALIASES.get(name.lower(), name)
+                score[name] += 1 if name == "Pop" else 2
+        if score:
+            return score.most_common(1)[0][0]
+    return ""
+
+
 def detect(meta: dict, songs: list[dict] = ()) -> str:
     """Gênero mais provável ("" se não achar): o do mesmo artista na biblioteca; senão o do
     iTunes, ignorando rótulos vagos quando há um específico."""
@@ -59,10 +84,5 @@ def detect(meta: dict, songs: list[dict] = ()) -> str:
     if not q:
         return ""
     results = get_json("https://itunes.apple.com/search",
-                       {"term": q, "entity": "song", "limit": 8, "country": "BR", "media": "music"}).get("results", [])
-    names = [x["primaryGenreName"] for x in results if x.get("primaryGenreName")]
-    specific = [n for n in names if n.lower() not in VAGUE]
-    if not specific:
-        return ""
-    top = collections.Counter(specific).most_common(1)[0][0]
-    return ALIASES.get(top.lower(), top)
+                       {"term": q, "entity": "song", "limit": 25, "country": "BR", "media": "music"}).get("results", [])
+    return pick(results, meta.get("artist") or "")

@@ -1,5 +1,6 @@
 import os
 import shutil
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -31,7 +32,9 @@ COOKIES_FILE = os.getenv("KARAOKE_COOKIES_FILE", "")
 # large-v3-turbo: bem melhor que o "small" em canto/português e cabe nos 4 GB de VRAM (~1,6 GB)
 WHISPER_MODEL = os.getenv("KARAOKE_WHISPER_MODEL", "large-v3-turbo")
 
-HOST = os.getenv("KARAOKE_HOST", "127.0.0.1")
+# --festa também atende a rede local (a TV abre http://<ip do PC>:8000, sem depender da internet);
+# de fora do PC continuam valendo os limites de access.py.
+HOST = os.getenv("KARAOKE_HOST") or ("0.0.0.0" if {"--festa", "--party"} & set(sys.argv) else "127.0.0.1")
 PORT = int(os.getenv("KARAOKE_PORT", "8000"))
 
 STEMS = ("lead", "backing", "instrumental")

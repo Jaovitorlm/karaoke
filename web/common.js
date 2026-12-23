@@ -17,6 +17,9 @@
   // `opts.json`: corpo a enviar como JSON (vira POST se o método não for dito).
   function api(path, opts) {
     opts = opts || {};
+    // Sempre confere com o servidor: sem isso, depois de corrigir a letra, o navegador
+    // reaproveitava o alinhamento antigo e a tela continuava com o texto velho.
+    if (!opts.cache) opts.cache = "no-cache";
     if (opts.json !== undefined) {
       opts.method = opts.method || "POST";
       opts.headers = { "Content-Type": "application/json" };
@@ -110,6 +113,12 @@
     return parts.join(" · ");
   }
 
+  // Versão curta, para a festa (TV e celular): "Preparando · pronta em ~14 min". O detalhe fica no PC.
+  function describeShort(s) {
+    if (s.status === "cancelling" || s.status === "cancelled" || s.status === "error") return STATUS[s.status];
+    return (s.status === "queued" ? "Na fila" : "Preparando") + (s.eta != null ? " · pronta em " + fmtEta(s.eta) : "…");
+  }
+
   /* ------------------------------------ gêneros ------------------------------------- */
   // Abas da biblioteca: gêneros presentes, do mais cheio para o mais vazio; "" = sem gênero.
   function genres(songs) {
@@ -119,13 +128,15 @@
       return count[b] - count[a] || a.localeCompare(b);
     }).concat(count[""] && Object.keys(count).length > 1 ? [""] : []);
   }
-  // HTML das abas. `current`: null = Todas; "" = sem gênero.
-  function genreTabs(songs, current) {
+  // HTML das abas. `current`: null = Todas; "" = sem gênero. `allLast`: "Todas" no fim (TV e celular).
+  function genreTabs(songs, current, allLast) {
     var gs = genres(songs);
     if (!gs.length) return "";
-    return ['<button data-g="*" class="' + (current == null ? "on" : "") + '">Todas</button>'].concat(gs.map(function (g) {
+    var all = '<button data-g="*" class="' + (current == null ? "on" : "") + '">Todas</button>';
+    var tabs = gs.map(function (g) {
       return '<button data-g="' + esc(g) + '" class="' + (current === g ? "on" : "") + '">' + esc(g || "Outras") + "</button>";
-    })).join("");
+    }).join("");
+    return allLast ? tabs + all : all + tabs;
   }
   function inGenre(s, current) { return current == null || (s.genre || "") === current; }
 
@@ -308,6 +319,6 @@
 
   window.K = {
     esc: esc, clamp: clamp, fmtTime: fmtTime, fmtEta: fmtEta, api: api, listen: listen, STATUS: STATUS, ACTIVE: ACTIVE,
-    describe: describe, genres: genres, genreTabs: genreTabs, inGenre: inGenre, parseLrc: parseLrc, LyricsStage: LyricsStage
+    describe: describe, describeShort: describeShort, genres: genres, genreTabs: genreTabs, inGenre: inGenre, parseLrc: parseLrc, LyricsStage: LyricsStage
   };
 })();

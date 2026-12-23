@@ -21,7 +21,7 @@
   stage.emptyText = "Esta música está sem letra";
 
   var st = {
-    songs: [], list: [], genre: null, sel: 0, unlocked: false,   // list = músicas da aba de gênero atual
+    songs: [], list: [], genre: "Sertanejo", sel: 0, onTabs: false, unlocked: false,   // list = músicas da aba atual; onTabs: controle nas abas
     phase: "home",                                         // home | loading | intro | playing | score
     song: null, mix: "guide", want: false,               // want: deveria estar tocando?
     delay: store("tvDelay") || 0,                          // atraso do som desta TV/caixa (s)
@@ -61,55 +61,77 @@
   function thumb(s) { return s.cover || s.thumbnail || ("https://i.ytimg.com/vi/" + s.id + "/mqdefault.jpg"); }
   function playable(s) { return s.status === "ready" && !s.needs_lyrics; }
 
+  var COLS = 4;                              // capas por linha (o mesmo 25% do tv.css)
+  function inTab(s) { return K.inGenre(s, st.genre); }
   function renderSongs() {
-    if (st.genre != null && !st.songs.some(function (s) { return (s.genre || "") === st.genre; })) st.genre = null;
-    $("#genres").innerHTML = K.genreTabs(st.songs, st.genre);
-    var list = st.list = st.songs.filter(function (s) { return K.inGenre(s, st.genre); });
+    if (st.songs.length && st.genre != null && !st.songs.some(function (s) { return (s.genre || "") === st.genre; })) {
+      var first = K.genres(st.songs)[0];
+      st.genre = first == null ? null : first;
+    }
+    $("#genres").innerHTML = K.genreTabs(st.songs, st.genre, true);
+    var list = st.list = st.songs.filter(inTab);
     st.sel = Math.max(0, Math.min(list.length - 1, st.sel));
     $("#songs").innerHTML = list.length ? list.map(function (s, i) {
-      var sub = playable(s) ? artistOf(s) + (s.duration ? " · " + K.fmtTime(s.duration) : "")
-        : s.status === "ready" ? "Sem letra ainda" : K.describe(s);
-      return '<li data-i="' + i + '" class="' + (i === st.sel ? "sel " : "") + (playable(s) ? "" : "busy") +
-        '"><img src="' + K.esc(thumb(s)) + '" alt=""><div class="txt"><div class="t">' + K.esc(titleOf(s)) +
-        '</div><div class="s"' + (K.ACTIVE.indexOf(s.status) >= 0 ? ' data-prog="' + K.esc(s.id) + '"' : "") + ">" + K.esc(sub) + "</div></div></li>";
+      var state = playable(s) ? "" : s.status === "ready" ? "Sem letra ainda" : K.describeShort(s);
+      return '<li data-i="' + i + '" class="' + (playable(s) ? "" : "busy") + '"><div class="pic"><img src="' + K.esc(thumb(s)) +
+        '" alt=""><div class="txt"><div class="t">' + K.esc(titleOf(s)) + '</div><div class="s">' + K.esc(artistOf(s)) + "</div></div>" +
+        (state ? '<div class="state"' + (K.ACTIVE.indexOf(s.status) >= 0 ? ' data-prog="' + K.esc(s.id) + '"' : "") + ">" + K.esc(state) + "</div>" : "") +
+        "</div></li>";
     }).join("") : '<li class="empty">Nenhuma música ainda. Leia o QR code e adicione a primeira!</li>';
-    var el = $("#songs .sel");
-    if (el && el.scrollIntoView) el.scrollIntoView(false);
+    showSel();
   }
-  // ← → no controle: troca a aba de gênero
-  function moveGenre(d) {
-    var tabs = [null].concat(K.genres(st.songs));
-    if (tabs.length < 2) return;
-    var i = tabs.indexOf(st.genre);
-    st.genre = tabs[(i + d + tabs.length) % tabs.length];
+  // Acende a capa (ou a aba) em que o controle está e a mantém visível, sem scrollIntoView({block}).
+  function showSel() {
+    var items = $("#songs").children, box = $("#songs"), el = st.list.length ? items[st.sel] : null;
+    $("#genres").className = st.onTabs ? "focus" : "";
+    for (var i = 0; i < items.length; i++) items[i].classList.toggle("sel", !st.onTabs && items[i] === el);
+    var tab = $("#genres .on"), bar = $("#genres");
+    if (tab) {
+      if (tab.offsetLeft < bar.scrollLeft) bar.scrollLeft = tab.offsetLeft;
+      else if (tab.offsetLeft + tab.offsetWidth > bar.scrollLeft + bar.clientWidth) bar.scrollLeft = tab.offsetLeft + tab.offsetWidth - bar.clientWidth;
+    }
+    if (!el) return;
+    var gap = el.offsetHeight * 0.08;          // a capa acesa cresce: folga para não cortar
+    if (el.offsetTop - gap < box.scrollTop) box.scrollTop = el.offsetTop - gap;
+    else if (el.offsetTop + el.offsetHeight + gap > box.scrollTop + box.clientHeight) box.scrollTop = el.offsetTop + el.offsetHeight + gap - box.clientHeight;
+  }
+  function setGenre(g) {
+    st.genre = g;
     st.sel = 0;
     renderSongs();
     $("#songs").scrollTop = 0;
   }
+  // Setas do controle: andam entre as capas; subindo da primeira linha chega-se às abas, onde
+  // ← → troca o gênero e ↓ (ou OK) volta para as capas.
+  function arrow(dx, dy) {
+    if (st.onTabs) {
+      if (dy > 0) { st.onTabs = false; return showSel(); }
+      var tabs = K.genres(st.songs).concat([null]), i = tabs.indexOf(st.genre) + dx;
+      if (dx && i >= 0 && i < tabs.length) setGenre(tabs[i]);
+      return;
+    }
+    var n = st.list.length, col = st.sel % COLS, row = Math.floor(st.sel / COLS);
+    if (dy < 0 && (row === 0 || !n)) {
+      if (K.genres(st.songs).length) st.onTabs = true;
+    } else if (dy < 0) st.sel -= COLS;
+    else if (dy > 0) { if (row < Math.floor((n - 1) / COLS)) st.sel = Math.min(n - 1, st.sel + COLS); }
+    else if (dx > 0) { if (col < COLS - 1 && st.sel < n - 1) st.sel++; }
+    else if (col > 0) st.sel--;
+    showSel();
+  }
   $("#genres").addEventListener("click", function (e) {
     var g = e.target.getAttribute("data-g");
     if (g == null) return;
-    st.genre = g === "*" ? null : g;
-    st.sel = 0;
-    renderSongs();
+    st.onTabs = false;
+    setGenre(g === "*" ? null : g);
   });
-  function move(d) {
-    if (!st.list.length) return;
-    st.sel = Math.max(0, Math.min(st.list.length - 1, st.sel + d));
-    var items = $("#songs").children;
-    for (var i = 0; i < items.length; i++) items[i].classList.toggle("sel", i === st.sel);
-    var el = items[st.sel];
-    if (el) {      // mantém o item escolhido visível sem depender de scrollIntoView({block})
-      var box = $("#songs");
-      if (el.offsetTop < box.scrollTop) box.scrollTop = el.offsetTop - 8;
-      else if (el.offsetTop + el.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = el.offsetTop + el.offsetHeight - box.clientHeight + 8;
-    }
-  }
   $("#songs").addEventListener("click", function (e) {
     var li = e.target;
     while (li && li.tagName !== "LI") li = li.parentNode;
     if (!li || li.getAttribute("data-i") == null) return;
     st.sel = +li.getAttribute("data-i");
+    st.onTabs = false;
+    showSel();
     open(st.list[st.sel]);
   });
 
@@ -226,8 +248,9 @@
   // tela; depois vem a próxima música. Pular ou parar no meio não mostra nota.
   // POR ENQUANTO a nota é sorteada (sempre alta): a TV não ouve o cantor. Quando houver nota de
   // verdade (microfone do celular ou ligado no PC), é só trocar o que pickScore() devolve.
-  var SCORE_COUNT_MS = 3500, SCORE_HOLD_MS = 4500;
-  function pickScore() { return 85 + Math.floor(Math.random() * 16); }      // 85 a 100
+  var SCORE_COUNT_MS = 3500, SCORE_HOLD_MS = 4500, SHOW_HOLD_MS = 8000;      // 98+: tempo da plateia de show
+  var forced = /[?&]nota=(\d+)/.exec(location.search);                      // tv.html?nota=100: para testar
+  function pickScore() { if (forced) return Math.min(100, +forced[1]); return 85 + Math.floor(Math.random() * 16); }      // 85 a 100
   function scoreSay(n) { return n >= 98 ? "Perfeito!" : n >= 93 ? "Arrasou!" : n >= 89 ? "Mandou muito bem!" : "Mandou bem!"; }
   function showScore() {
     if (!st.song) return advance();
@@ -247,14 +270,16 @@
       num.textContent = Math.round(target * (1 - Math.pow(1 - u, 3)));      // rápido no começo, freia no fim
       if (u < 1) return requestAnimationFrame(tick);
       box.className = "done";
-      fx.cheer();
-      st.scoreTimer = setTimeout(advance, SCORE_HOLD_MS);
+      fx.cheer(target);
+      if (target >= 100) confetti.start();
+      st.scoreTimer = setTimeout(advance, target >= 98 ? SHOW_HOLD_MS : SCORE_HOLD_MS);
     }
     requestAnimationFrame(tick);
   }
   function hideScore() {
     clearTimeout(st.scoreTimer);
     fx.stop();
+    confetti.stop();
     $("#score").hidden = true;
   }
 
@@ -269,7 +294,7 @@
       if (!AC) return;
       if (!ctx) {
         ctx = new AC();
-        ["rufar", "aplausos"].forEach(function (n) {
+        ["rufar", "aplausos", "show", "show100"].forEach(function (n) {
           fetch("sons/" + n + ".mp3").then(function (r) { return r.arrayBuffer(); })
             .then(function (a) { return new Promise(function (ok, no) { ctx.decodeAudioData(a, ok, no); }); })
             .then(function (b) { buf[n] = b; }).catch(function () {});
@@ -277,20 +302,61 @@
       }
       if (ctx.state === "suspended") ctx.resume();
     }
-    function play(n, stopOld) {
+    function play(n, stopOld, vol) {
       if (!ctx || !buf[n]) return;
       if (stopOld) stop();
       if (!out) { out = ctx.createGain(); out.gain.value = 0.8; out.connect(ctx.destination); }
       var s = ctx.createBufferSource();
       s.buffer = buf[n];
-      s.connect(out);
+      var g = ctx.createGain();
+      g.gain.value = vol || 1;
+      s.connect(g);
+      g.connect(out);
       s.start();
     }
     function stop() { if (out) { out.disconnect(); out = null; } }
     return {
       init: init,
       roll: function () { play("rufar", true); },
-      cheer: function () { play("aplausos", false); },      // o prato do rufar ainda está soando
+      // Quanto maior a nota, maior a plateia (o prato do rufar ainda está soando). Sem o arquivo
+      // de show carregado, ficam as palmas comuns.
+      cheer: function (n) {
+        var big = n >= 100 ? "show100" : n >= 98 ? "show" : "";
+        if (big && buf[big]) play(big, false); else play("aplausos", false, n >= 93 ? 1 : 0.5);
+      },
+      stop: stop
+    };
+  })();
+
+  /* ------------------------------ confete (nota 100) ------------------------------ */
+  var confetti = (function () {
+    var box = $("#confetti"), g = box.getContext("2d"), bits = [], raf = 0, last = 0;
+    var COLORS = ["#7db4ff", "#ff5c93", "#f5f0ff", "#ffd166", "#7ee0a8"];
+    function frame(now) {
+      var dt = Math.min(0.05, (now - last) / 1000), alive = false;
+      last = now;
+      g.clearRect(0, 0, box.width, box.height);
+      bits.forEach(function (b) {
+        b.y += b.v * dt; b.x += Math.sin(b.a) * 40 * dt; b.a += b.w * dt;
+        if (b.y > box.height + 20) return;
+        alive = true;
+        g.save();
+        g.translate(b.x, b.y); g.rotate(b.a); g.scale(1, Math.cos(b.a * 1.7));
+        g.fillStyle = b.c; g.fillRect(-b.s / 2, -b.s / 4, b.s, b.s / 2);
+        g.restore();
+      });
+      raf = alive ? requestAnimationFrame(frame) : 0;
+    }
+    function stop() { cancelAnimationFrame(raf); raf = 0; bits = []; g.clearRect(0, 0, box.width, box.height); }
+    return {
+      start: function () {
+        stop();
+        box.width = 1280; box.height = 720;               // esticado pelo CSS: leve para a TV
+        for (var i = 0; i < 150; i++) bits.push({ x: Math.random() * 1280, y: -20 - Math.random() * 900, v: 190 + Math.random() * 170,
+          a: Math.random() * 6, w: 1 + Math.random() * 4, s: 12 + Math.random() * 12, c: COLORS[i % COLORS.length] });
+        last = performance.now();
+        raf = requestAnimationFrame(frame);
+      },
       stop: stop
     };
   })();
@@ -301,6 +367,15 @@
   });
 
   /* --------------------------------- comandos ---------------------------------- */
+  // O atraso vale para todas as músicas e fica salvo: enquanto não for zero, aparece no rodapé
+  // (mudado sem querer nas setas, parecia que a letra estava fora de sincronia).
+  var hintText = $("#hint").textContent;
+  function showDelay() {
+    $("#hint").textContent = st.delay
+      ? "Letra ajustada em " + (st.delay > 0 ? "+" : "") + st.delay.toFixed(1).replace(".", ",") + " s · tecla 0: zerar"
+      : hintText;
+  }
+  showDelay();
   function command(ev) {
     var c = ev.cmd, v = ev.value;
     if (c === "open") {
@@ -311,8 +386,9 @@
       });
     }
     if (c === "delay") {
-      st.delay = Math.round((st.delay + (+v || 0)) * 100) / 100;
+      st.delay = v === 0 ? 0 : Math.max(-3, Math.min(3, Math.round((st.delay + (+v || 0)) * 100) / 100));
       store("tvDelay", st.delay);
+      showDelay();
       return toast("Atraso da letra: " + (st.delay > 0 ? "+" : "") + st.delay.toFixed(1) + " s");
     }
     if (!st.song) return;
@@ -349,7 +425,7 @@
     return api("/api/songs").then(function (songs) {
       var selId = st.list[st.sel] && st.list[st.sel].id;
       st.songs = songs;
-      var list = songs.filter(function (s) { return K.inGenre(s, st.genre); });
+      var list = songs.filter(inTab);
       for (var i = 0; i < list.length; i++) if (list[i].id === selId) st.sel = i;
       if (st.phase === "home") renderSongs();
     }).catch(function () {});
@@ -363,7 +439,7 @@
     var el = document.querySelector('[data-prog="' + ev.id + '"]');
     if (!s || !el || s.status !== ev.status) return refreshSoon();
     s.progress = ev.progress; s.eta = ev.eta; s.ahead = ev.ahead; s.mvsep = ev.mvsep;
-    el.textContent = K.describe(s);
+    el.textContent = K.describeShort(s);
   }
 
   /* ---------------------------------- início ---------------------------------- */
@@ -389,11 +465,11 @@
     var back = k === "Escape" || k === "Backspace" || k === "GoBack" || k === "BrowserBack" || code === 461 || code === 10009;
     if (!st.unlocked) { if (ok) { e.preventDefault(); unlock(); } return; }
     if (st.phase === "home") {
-      if (k === "ArrowDown" || code === 40) { e.preventDefault(); move(1); }
-      else if (k === "ArrowUp" || code === 38) { e.preventDefault(); move(-1); }
-      else if (k === "ArrowRight" || code === 39) { e.preventDefault(); moveGenre(1); }
-      else if (k === "ArrowLeft" || code === 37) { e.preventDefault(); moveGenre(-1); }
-      else if (ok) { e.preventDefault(); open(st.list[st.sel]); }
+      if (k === "ArrowDown" || code === 40) { e.preventDefault(); arrow(0, 1); }
+      else if (k === "ArrowUp" || code === 38) { e.preventDefault(); arrow(0, -1); }
+      else if (k === "ArrowRight" || code === 39) { e.preventDefault(); arrow(1, 0); }
+      else if (k === "ArrowLeft" || code === 37) { e.preventDefault(); arrow(-1, 0); }
+      else if (ok) { e.preventDefault(); if (st.onTabs) arrow(0, 1); else if (!e.repeat) open(st.list[st.sel]); }
       return;
     }
     if (st.phase === "score") {          // OK segue para a próxima; Voltar vai para a biblioteca
@@ -404,11 +480,22 @@
     else if (back || k === "MediaStop") { e.preventDefault(); stop(); }
     else if (k === "ArrowRight" || code === 39) command({ cmd: "seek", value: 10 });
     else if (k === "ArrowLeft" || code === 37) command({ cmd: "seek", value: -10 });
-    else if (k === "ArrowUp" || code === 38) command({ cmd: "delay", value: 0.1 });
-    else if (k === "ArrowDown" || code === 40) command({ cmd: "delay", value: -0.1 });
+    else if (k === "ArrowUp" || code === 38) { if (!e.repeat) command({ cmd: "delay", value: 0.1 }); }   // segurar não acumula
+    else if (k === "ArrowDown" || code === 40) { if (!e.repeat) command({ cmd: "delay", value: -0.1 }); }
+    else if (k === "0") command({ cmd: "delay", value: 0 });
   });
 
-  $("#qr").src = $("#qr-small").src = "/api/qr.svg";
+  // O endereço dos celulares muda se o túnel cair e voltar: troca o QR code quando isso acontece.
+  var qrUrl = null;
+  function refreshQr() {
+    api("/api/tv").then(function (t) {
+      if (t.url === qrUrl) return;
+      qrUrl = t.url;
+      $("#qr").src = $("#qr-small").src = "/api/qr.svg?_=" + Date.now();
+    }).catch(function () {});
+  }
+  refreshQr();
+  setInterval(refreshQr, 10000);
   showHome();
   K.listen({
     status: refreshSoon, deleted: refreshSoon,

@@ -4,6 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Karaokê · TV</title>
+  <!-- web/favicon.svg em PNG 64x64, embutido: TV antiga não lê SVG -->
+  <link rel="icon" type="image/png" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAACXBIWXMAAAAAAAAAAQCEeRdzAAAEa0lEQVR4nOWbP0wUQRTG35BpLGTjeYUJHFoIF2yIMcff2khJQgLEaGNnIQI1FkZqUROls6FBEhJKjA0VENQYGsgRCoRgjDkgFwq7G/Pt7eIG7nZndnfudve+5HLHsbPZ77czb97M3mMkoZTRdp+EGCQSvUTUQURpiqYKRLRLxDaIsZWT4sEXrwbc7Z/XjMxTJsRzEqUsxUO4MWki0U9CTKWaW/OCsbenxcM5JQBpo+1eSZTekRD9FG9lmRAfUs2tj5pY03ihePDdE0DKyIyWRGmBkqX+kih9SxmZsZPi4aeqAFJGZpSESJr5/xJiIWVkyAmBX+j2yTVvS4iFtNG2Zw8Hbn9vjvkGkeV14BwAon0CAp6K+uH5tHg4ZwIwp7oGk+V5jpeTnOjO8y2dfeb70c562KfOwjsvZ3hqylwx6Mmtu/Tgxm3KXr1ufpc/O6bPv/fo4/4POvxbDGQ4NzxZ/nynbN6pzaXX5vvXpVkKLCEGuZXeSuvxzS5603WZGUDg9ay9hya3Vmj+55Yv45VMO9U9PHX+DhjBQIhebuX2gcw7xYjOj5GFAOO2MRWhDV7Lr0b8DpEOLruwQbef9TDvFCCs/tn3HA5D04ued91LQy8W/UJIuy6GnMKYx91VEdq83Fl1PQZdOCiAIBC47IEIeKpCGy8AuGBcOAwEFYbS0YwmAFkr2qtItk1YENCTAEElMHKqgypdZFgQEBS1AMifHSv3ArRxi/i6IGBKlY0FXPakSHJUAaCN2zyuC4JKLOCyJ0WGN97eI30RwmrjJl0QVGYVLnsg5vOJrRXPRMgWssGLOYCd1zuleziEGgTnrcwOCZFbTjChmArrgCAbB7jqiWEMGV7Yi6GwIYQeBJ2CQSQ4XkmOquoxHDjVUDJ3pdYQONVYR9vr0ktevxDsPYNIAlieGZFaAdaqJ3Cqg3RCQA+L3FqgpcKUpAuCtuWwX9m5f6Xtq7Ah+Nki46RRzoVPNRNhQVBdBmsH0NLZd2mfTycE1Y0Q7QBy1tb2RemC4FecNMhreztKEDiFLNktbjcIbufANAf92t4I5Xo5hSjV/f1qEPC3uVt8Yfms4fEYhQrA78ONat1Zh2FtAIam/aemgIAuXQvDWgDkJJ7puQkJTD3MhwLA73M9WwGe69UfQC6AeXvRUk/zgQEEMY/pLgritQ56wZ/pRwBAzmfQq/d4DwVAzse4j8p4Dwwg58N81Lp8IADdCTOvBKDa8jZO4z0QgJYKz/XiNt61L4Y2Y9DlKwEoyPxSzOvHTHE0T0QFANiVAeC2Fx+X8V5Bu9wsMEKNjYRg8v3DTDkRsmJCnMb7ZbENjuoqFBipNDN3bCh23f2yGFvhKC1DdRV+1UaNpTy8m7MASstQXUUNJHgmexpE5QRKy1BJQY2hNbuWkNvfoK4OpWXUAIJX+zO3P6CKCnV1iS6bgxgbcxZQcuf/UE+HurrEQmDMvXASwgGoq7NKy5ISE9akS2ch68CB8+Lp+E6R/oqnyZLVcC7J5fP/AISb4PgTI73kAAAAAElFTkSuQmCC">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Instrument+Sans:wght@400..700&display=swap" rel="stylesheet">
@@ -54,6 +56,7 @@
 
     <!-- nota no fim da música -->
     <div id="score" hidden>
+      <canvas id="confetti"></canvas>
       <div class="what" id="score-title"></div>
       <div class="label">Sua nota</div>
       <div class="num mono" id="score-num">0</div>

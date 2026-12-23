@@ -86,6 +86,9 @@ def create(token: str, src: Path, sep_type: int, opts: dict) -> str:
         raise MvsepError(f"Resposta inesperada do MVSEP (HTTP {r.status_code}): {r.text[:200]}")
     if not j.get("success"):
         msg = (j.get("data") or {}).get("message") or "; ".join(j.get("errors") or []) or r.text[:200]
+        if "limit of separations" in msg.lower():      # a mensagem também cita "premium account":
+            # sem este teste, o limite do dia marcava as variantes grátis como pagas para sempre
+            raise MvsepError("Limite diário de separações do MVSEP atingido. Tente de novo amanhã.")
         if "premium" in msg.lower():
             raise MvsepPremiumOnly(msg)
         if "unprocessed file" in msg.lower() or "already have" in msg.lower():

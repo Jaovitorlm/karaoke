@@ -20,9 +20,9 @@ PROXY_HEADERS = ("cf-connecting-ip", "x-forwarded-for", "forwarded", "x-real-ip"
 LOOPBACK = ("127.0.0.1", "::1", "localhost")
 
 REMOTE_GET = {"/tv.html", "/tv.js", "/tv.css", "/celular.html", "/celular.js", "/common.js", "/style.css",
-              "/sons/rufar.mp3", "/sons/aplausos.mp3",
+              "/sons/rufar.mp3", "/sons/aplausos.mp3", "/sons/show.mp3", "/sons/show100.mp3",
               "/api/songs", "/api/search", "/api/events", "/api/poll", "/api/tv", "/api/qr.svg"}
-REMOTE_GET_RE = re.compile(r"^/api/songs/[\w-]+(/(lyrics|alignment|mix))?$")
+REMOTE_GET_RE = re.compile(r"^/api/songs/[\w-]+(/(lyrics|alignment|mix))?$|^/api/clip/[\w-]{11}$")
 REMOTE_POST = {"/api/songs", "/api/tv/command", "/api/tv/state", "/api/tv/next", "/api/tv/next/remove",
                "/api/tv/next/take"}
 

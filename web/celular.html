@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#120e1c">
   <title>Karaokê</title>
+  <!-- web/favicon.svg em PNG 64x64, embutido: TV antiga não lê SVG -->
+  <link rel="icon" type="image/png" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAACXBIWXMAAAAAAAAAAQCEeRdzAAAEa0lEQVR4nOWbP0wUQRTG35BpLGTjeYUJHFoIF2yIMcff2khJQgLEaGNnIQI1FkZqUROls6FBEhJKjA0VENQYGsgRCoRgjDkgFwq7G/Pt7eIG7nZndnfudve+5HLHsbPZ77czb97M3mMkoZTRdp+EGCQSvUTUQURpiqYKRLRLxDaIsZWT4sEXrwbc7Z/XjMxTJsRzEqUsxUO4MWki0U9CTKWaW/OCsbenxcM5JQBpo+1eSZTekRD9FG9lmRAfUs2tj5pY03ihePDdE0DKyIyWRGmBkqX+kih9SxmZsZPi4aeqAFJGZpSESJr5/xJiIWVkyAmBX+j2yTVvS4iFtNG2Zw8Hbn9vjvkGkeV14BwAon0CAp6K+uH5tHg4ZwIwp7oGk+V5jpeTnOjO8y2dfeb70c562KfOwjsvZ3hqylwx6Mmtu/Tgxm3KXr1ufpc/O6bPv/fo4/4POvxbDGQ4NzxZ/nynbN6pzaXX5vvXpVkKLCEGuZXeSuvxzS5603WZGUDg9ay9hya3Vmj+55Yv45VMO9U9PHX+DhjBQIhebuX2gcw7xYjOj5GFAOO2MRWhDV7Lr0b8DpEOLruwQbef9TDvFCCs/tn3HA5D04ued91LQy8W/UJIuy6GnMKYx91VEdq83Fl1PQZdOCiAIBC47IEIeKpCGy8AuGBcOAwEFYbS0YwmAFkr2qtItk1YENCTAEElMHKqgypdZFgQEBS1AMifHSv3ArRxi/i6IGBKlY0FXPakSHJUAaCN2zyuC4JKLOCyJ0WGN97eI30RwmrjJl0QVGYVLnsg5vOJrRXPRMgWssGLOYCd1zuleziEGgTnrcwOCZFbTjChmArrgCAbB7jqiWEMGV7Yi6GwIYQeBJ2CQSQ4XkmOquoxHDjVUDJ3pdYQONVYR9vr0ktevxDsPYNIAlieGZFaAdaqJ3Cqg3RCQA+L3FqgpcKUpAuCtuWwX9m5f6Xtq7Ah+Nki46RRzoVPNRNhQVBdBmsH0NLZd2mfTycE1Y0Q7QBy1tb2RemC4FecNMhreztKEDiFLNktbjcIbufANAf92t4I5Xo5hSjV/f1qEPC3uVt8Yfms4fEYhQrA78ONat1Zh2FtAIam/aemgIAuXQvDWgDkJJ7puQkJTD3MhwLA73M9WwGe69UfQC6AeXvRUk/zgQEEMY/pLgritQ56wZ/pRwBAzmfQq/d4DwVAzse4j8p4Dwwg58N81Lp8IADdCTOvBKDa8jZO4z0QgJYKz/XiNt61L4Y2Y9DlKwEoyPxSzOvHTHE0T0QFANiVAeC2Fx+X8V5Bu9wsMEKNjYRg8v3DTDkRsmJCnMb7ZbENjuoqFBipNDN3bCh23f2yGFvhKC1DdRV+1UaNpTy8m7MASstQXUUNJHgmexpE5QRKy1BJQY2hNbuWkNvfoK4OpWXUAIJX+zO3P6CKCnV1iS6bgxgbcxZQcuf/UE+HurrEQmDMvXASwgGoq7NKy5ISE9akS2ch68CB8+Lp+E6R/oqnyZLVcC7J5fP/AISb4PgTI73kAAAAAElFTkSuQmCC">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Instrument+Sans:wght@400..700&display=swap" rel="stylesheet">
@@ -13,7 +15,6 @@
     .phone { max-width: 640px; margin: 0 auto; padding: 16px 16px 48px; }
     .phone .wordmark { font-size: 24px; margin: 4px 0 16px; }
     .phone h2 { font-size: 26px; font-weight: 800; margin: 26px 0 12px; line-height: 1.1; }
-    #msg { min-height: 18px; margin: 8px 2px 0; }
     #msg:empty { display: none; }
     .phone .search input { font-size: 16px; padding: 13px 16px; }      /* 16px: o iPhone não dá zoom ao focar */
     .phone .search .btn { padding: 0 18px; }
@@ -67,8 +68,145 @@
     .phone .card .state.ok { color: var(--rose); font-weight: 600; }
     .phone .card .state.bad { color: var(--danger); }
     .phone .card.mine { border-color: rgba(255, 92, 147, .5); background: rgba(255, 92, 147, .07); }
-    .phone #library > .muted { padding: 28px 0; text-align: center; }
-    .back { margin: 12px 0 0; width: 100%; }
+    .phone #library > .muted { grid-column: 1 / -1; padding: 28px 0; text-align: center; }
+
+    /* biblioteca em quadrados: tocar no quadrado = cantar */
+    .grid {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+    @media (min-width: 560px) {
+      .grid {
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+    }
+    .tile button {
+      display: block;
+      width: 100%;
+      aspect-ratio: 1;
+      border: none;
+      padding: 0;
+      border-radius: 16px;
+      overflow: hidden;
+      position: relative;
+      cursor: pointer;
+      text-align: left;
+      color: var(--text);
+      background: var(--raised);
+    }
+    .tile img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .tile .txt {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      padding: 40px 12px 10px;
+      background: linear-gradient(to top, rgba(0,0,0,0.92), rgba(0,0,0,0.75) 55%, transparent);
+      z-index: 1;
+    }
+    .tile .t {
+      color: #fff;
+      font-family: var(--display);
+      font-weight: 700;
+      font-size: 16px;
+      line-height: 1.2;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .tile .sub {
+      font-size: 12.5px;
+      line-height: 1.3;
+      color: rgba(255,255,255,0.78);
+      display: -webkit-box;
+      -webkit-line-clamp: 1;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .tile .state {
+      position: absolute;
+      top: 8px;
+      left: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 2px 6px;
+      max-width: calc(100% - 16px);
+      background: rgba(0,0,0,0.85);
+      border-radius: 4px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .tile .state.ok { color: var(--rose); }
+    .tile .state.bad { color: var(--danger); }
+    .tile.on button::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      border-radius: inherit;
+      box-shadow: inset 0 0 0 2px var(--rose);
+    }
+    .tile.off img {
+      opacity: 0.35;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .tile button {
+          transition: transform 0.1s ease;
+      }
+      .tile button:active {
+          transform: scale(0.97);
+      }
+    }
+    .tile button:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    /* janelas que sobem de baixo: busca e "tem gente cantando" */
+    .sheet { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; justify-content: flex-end;
+      background: rgba(5, 2, 12, .72); }
+    .sheet .box { width: 100%; max-width: 640px; margin: 0 auto; max-height: 88vh; display: flex; flex-direction: column;
+      background: var(--surface); border: 1px solid var(--line); border-bottom: 0; border-radius: 22px 22px 0 0;
+      padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
+    .sheet.search-sheet .box { height: 88vh; }
+    .sheet .top { display: flex; align-items: center; gap: 12px; padding-bottom: 12px; }
+    .sheet .top h2 { flex: 1; min-width: 0; margin: 0; font-size: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .sheet .x { width: 44px; height: 44px; flex: 0 0 auto; border: 0; border-radius: 50%; background: var(--raised); font-size: 16px; cursor: pointer; }
+    .sheet .scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+    .sheet .btn.wide { width: 100%; padding: 13px; margin-top: 8px; }
+    .sheet .card { background: var(--raised); }
+    .phone .sheet .card .actions { gap: 8px; }
+    .phone .sheet .card .actions .btn:not(.primary) { background: rgba(255, 255, 255, .08); }
+    .sheet .tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+    .sheet .tags span { font-size: 12px; font-weight: 600; color: var(--muted); }
+    .sheet .tags .good { color: var(--mint); }
+    .finding { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; height: 100%; text-align: center; }
+    .finding .balls { display: flex; gap: 10px; height: 44px; align-items: flex-end; }
+    .finding .balls i { width: 16px; height: 16px; border-radius: 50%; background: var(--accent); animation: hop .9s ease-in-out infinite; }
+    .finding .balls i:nth-child(2) { animation-delay: .15s; }
+    .finding .balls i:nth-child(3) { animation-delay: .3s; }
+    .finding b { font: 700 20px/1.3 var(--display); }
+    @keyframes hop { 0%, 60%, 100% { transform: none; } 30% { transform: translateY(-24px); } }
+    @media (prefers-reduced-motion: reduce) { .finding .balls i { animation-name: fade; } @keyframes fade { 50% { opacity: .3; } } }
+    #msg { position: fixed; z-index: 40; left: 16px; right: 16px; bottom: calc(20px + env(safe-area-inset-bottom)); max-width: 608px;
+      margin: 0 auto; padding: 13px 16px; border-radius: 14px; background: #f5f0ff; color: #120e1c; font-size: 15px; font-weight: 600;
+      text-align: center; box-shadow: var(--shadow); }
+    #msg.bad { background: #ffd9d9; color: #5a0d0d; }
     #clear { padding: 0 14px; }
   </style>
 </head>
@@ -78,18 +216,32 @@
     <div id="now"></div>
     <form id="search" class="search">
       <input id="q" placeholder="Qual música você quer cantar?" autocomplete="off" enterkeyhint="search" aria-label="Buscar música">
-      <button type="button" id="clear" class="btn" hidden title="Voltar para a biblioteca">✕</button>
+      <button type="button" id="clear" class="btn" hidden aria-label="Limpar" title="Limpar">✕</button>
       <button class="btn primary">Buscar</button>
     </form>
-    <div id="msg" class="small muted"></div>
-    <div id="found" hidden>
-      <h2>Resultados</h2>
-      <ul id="results" class="cards"></ul>
-      <button type="button" id="back" class="btn back">← Voltar para a biblioteca</button>
-    </div>
     <h2>Biblioteca</h2>
     <div id="genre-tabs" class="genre-tabs"></div>
-    <ul id="library" class="cards"></ul>
+    <ul id="library" class="grid"></ul>
+
+  <div id="found" class="sheet search-sheet" hidden role="dialog" aria-modal="true" aria-labelledby="found-title">
+    <div class="box">
+      <div class="top"><h2 id="found-title"></h2><button type="button" class="x" data-close aria-label="Fechar">✕</button></div>
+      <div class="scroll">
+        <div id="finding" class="finding" role="status"></div>
+        <ul id="results" class="cards"></ul>
+        <button type="button" id="more" class="btn wide" hidden></button>
+      </div>
+    </div>
+  </div>
+  <div id="choice" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="choice-title">
+    <div class="box">
+      <div class="top"><h2 id="choice-title"></h2><button type="button" class="x" data-close aria-label="Fechar">✕</button></div>
+      <div id="choice-text" class="muted"></div>
+      <button type="button" class="btn primary wide" data-choice="next">Cantar depois desta</button>
+      <button type="button" class="btn wide" data-choice="now">Trocar agora</button>
+    </div>
+  </div>
+  <div id="msg" role="status" aria-live="polite"></div>
   </div>
 
   <script src="common.js"></script>

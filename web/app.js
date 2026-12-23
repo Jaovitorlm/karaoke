@@ -624,7 +624,7 @@ const TUNNEL = {
 async function openQr() {
   $("#qr-modal").hidden = false;
   const t = await api("/api/tv");
-  $("#qr-url").textContent = t.url;
+  $("#qr-url").textContent = t.lan && t.lan !== t.url ? `${t.url} · TV no mesmo Wi-Fi: ${t.lan}` : t.url;
   $("#qr-note").textContent = TUNNEL[t.tunnel] || "";
   $("#qr-img").src = `/api/qr.svg?_=${Date.now()}`;
   if (t.tunnel === "starting") setTimeout(() => !$("#qr-modal").hidden && openQr(), 3000);
@@ -648,10 +648,12 @@ $("#search-form").addEventListener("submit", async (e) => {
     // depois (se não vier sozinha), então nenhuma música fica de fora por falta de letra na base.
     const data = await api(`/api/search?q=${encodeURIComponent(q)}&mode=all`);
     lastResults = data.results;
+    lastArtist = data.artist || "";
     lastSynced = [];
     showHidden = false;
-    $("#search-info").textContent = data.results.length
-      ? "Áudio oficial primeiro. “♪ letra sincronizada” = a letra deve vir sozinha; sem o selo, você escolhe a letra depois."
+    $("#search-info").textContent = data.artist
+      ? `Músicas oficiais de ${data.artist}, das mais ouvidas para as menos. “♪ letra sincronizada” = a letra deve vir sozinha.`
+      : data.results.length ? "Áudio oficial primeiro. “♪ letra sincronizada” = a letra deve vir sozinha; sem o selo, você escolhe a letra depois."
       : "Nada encontrado.";
     renderResults();
   } catch (err) {
@@ -685,7 +687,7 @@ function renderSynced(data) {
     ? `Sem áudio compatível: ${data.unmatched.map((u) => `${u.artist} — ${u.track}`).join(", ")}.` : "";
   $("#search-more").hidden = false;
 }
-let lastSynced = [], lastQuery = "";
+let lastSynced = [], lastQuery = "", lastArtist = "";
 
 $("#broad-search").addEventListener("click", async () => {
   stopPreview();
@@ -693,6 +695,7 @@ $("#broad-search").addEventListener("click", async () => {
   try {
     const data = await api(`/api/search?q=${encodeURIComponent(lastQuery)}&mode=all`);
     lastResults = data.results;
+    lastArtist = data.artist || "";
     lastSynced = [];
     showHidden = false;
     $("#search-info").textContent = "Resultados amplos: a sincronia depende de achar a letra depois (ou de transcrever a voz).";
@@ -711,10 +714,10 @@ function renderResults() {
     const lm = r.lyrics_match;
     return `<li class="card ${r.hidden ? "muted-card" : ""}">
       <img src="${esc(r.thumbnail)}" alt="">
-      <div><div class="t">${esc(r.title)}</div>
-        <div class="sub">${esc(r.artist || r.channel || "")} · ${r.duration ? fmtTime(r.duration) : "?"}</div>
+      <div><div class="t">${esc(r.name || r.title)}</div>
+        <div class="sub">${esc(r.by || r.artist || r.channel || "")} · ${r.duration ? fmtTime(r.duration) : "?"}</div>
         <div class="tags">
-          ${i === 0 && !r.hidden ? `<span class="tag best">Recomendado</span>` : ""}
+          ${i === 0 && !r.hidden && !lastArtist ? `<span class="tag best">Recomendado</span>` : ""}
           <span class="tag ${cls}">${label}</span>
           ${lm ? `<span class="tag good" title="${esc(lm.artist)} — ${esc(lm.track)}">♪ letra sincronizada (Δ ${lm.diff}s)</span>` : ""}
         </div></div>
@@ -722,7 +725,7 @@ function renderResults() {
   }).join("");
   $("#show-hidden").hidden = !hiddenCount;
   $("#show-hidden").textContent = showHidden
-    ? "Ocultar clipes, ao vivo e covers" : `Mostrar ${hiddenCount} oculto(s): clipes, ao vivo, covers`;
+    ? "Ocultar clipes, covers e outros vídeos" : `Mostrar ${hiddenCount} oculto(s): clipes, covers e outros vídeos`;
 }
 $("#show-hidden").addEventListener("click", () => { showHidden = !showHidden; renderResults(); });
 
@@ -812,9 +815,14 @@ async function openSong(id) {
   offset = store.get(`offset:${id}`, 0); showOffset();
   $("#now-title").textContent = current.title;
   $("#now-sub").textContent = [current.artist || current.channel, current.lyrics_source && `letra: ${current.lyrics_source}`].filter(Boolean).join(" · ");
-  $("#bg").style.backgroundImage = current.cover
-    ? `url('${current.cover}')`
-    : `url(https://i.ytimg.com/vi/${id}/maxresdefault.jpg), url(https://i.ytimg.com/vi/${id}/hqdefault.jpg)`;
+  $("#bg").style.backgroundImage = `url('${current.cover || `https://i.ytimg.com/vi/${id}/hqdefault.jpg`}')`;
+  if (!current.cover) {      // a versão grande só entra se existir: sem ela o YouTube manda um cinza de 120 px
+    const big = new Image();
+    big.onload = () => {
+      if (big.naturalWidth > 200 && current?.id === id && !current.cover) $("#bg").style.backgroundImage = `url('${big.src}')`;
+    };
+    big.src = `https://i.ytimg.com/vi/${id}/maxresdefault.jpg`;
+  }
   $("#play").disabled = true;
   $("#loading").hidden = false;
   $("#loading").textContent = "Carregando áudio…";

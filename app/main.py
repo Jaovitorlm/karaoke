@@ -6,6 +6,7 @@
 import asyncio
 import json
 import socket
+import re
 import time
 
 from fastapi import Body, FastAPI, HTTPException, Query, Request
@@ -106,6 +107,27 @@ async def preview(vid: str):
     except Exception as e:
         raise HTTPException(503, str(e))
     return RedirectResponse(url)
+
+
+@app.get("/api/clip/{vid}")
+async def clip(vid: str, request: Request):
+    """Prévia no celular: os primeiros segundos, repassados por este PC."""
+    if not re.fullmatch(r"[\w-]{11}", vid):
+        raise HTTPException(400)
+    try:
+        data = await run_in_threadpool(youtube.clip, vid)
+    except Exception as e:
+        raise HTTPException(503, str(e))
+    kind = "audio/webm" if data[:4] == b"\x1a\x45\xdf\xa3" else "audio/mp4"
+    headers = {"Accept-Ranges": "bytes", "Cache-Control": "private, max-age=3600"}
+    m = re.fullmatch(r"bytes=(\d+)-(\d*)", request.headers.get("range", ""))     # o iPhone exige Range
+    if not m:
+        return Response(data, media_type=kind, headers=headers)
+    a, b = int(m[1]), min(int(m[2] or len(data)), len(data) - 1)
+    if a > b:
+        raise HTTPException(416, headers={"Content-Range": f"bytes */{len(data)}"})
+    return Response(data[a:b + 1], 206, media_type=kind,
+                    headers={**headers, "Content-Range": f"bytes {a}-{b}/{len(data)}"})
 
 
 @app.get("/api/songs")
@@ -275,7 +297,7 @@ def get_alignment(song_id: str):
     f = pipeline.song_dir(song_id) / "lyrics.json"
     if not f.exists():
         raise HTTPException(404, "Sem alinhamento palavra-a-palavra")
-    return FileResponse(f, media_type="application/json")
+    return FileResponse(f, media_type="application/json", headers={"Cache-Control": "no-cache"})
 
 
 @app.post("/api/songs/{song_id}/realign")
@@ -367,18 +389,23 @@ async def get_mix(song_id: str, name: str = "karaoke"):
 
 
 # ------------------------------------------------------------------ TV e celulares
+def _lan_ip() -> str | None:
+    """IP deste PC na rede local (None sem rede)."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.168.0.1", 9))              # não envia nada: só escolhe a interface
+            return s.getsockname()[0]
+    except OSError:
+        return None
+
+
 def _base_url(request: Request) -> str:
     """Endereço que os celulares usam: o do túnel; senão o IP da rede local; senão o da requisição."""
     if tunnel.public_url:
         return tunnel.public_url
     host = request.headers.get("host", "")
-    if host.split(":")[0] in ("127.0.0.1", "localhost") and HOST == "0.0.0.0":
-        try:
-            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-                s.connect(("192.168.0.1", 9))          # não envia nada: só escolhe a interface
-                return f"http://{s.getsockname()[0]}:{PORT}"
-        except OSError:
-            pass
+    if host.split(":")[0] in ("127.0.0.1", "localhost") and HOST == "0.0.0.0" and (ip := _lan_ip()):
+        return f"http://{ip}:{PORT}"
     return f"{'https' if access.is_https(request) else 'http'}://{host}"
 
 
@@ -404,6 +431,7 @@ TV_COMMANDS = {"open", "play", "pause", "toggle", "stop", "skip", "restart", "se
 @app.get("/api/tv")
 def get_tv(request: Request):
     return {**tv_state, "next": list(tv_next), "url": _base_url(request), "tunnel": tunnel.status,
+            "lan": f"http://{ip}:{PORT}" if HOST == "0.0.0.0" and (ip := _lan_ip()) else None,
             "alive": time.time() - tv_state["at"] < 45}
 
 
@@ -487,4 +515,6 @@ if __name__ == "__main__":
 
     if "--festa" in sys.argv or "--party" in sys.argv:
         tunnel.start(PORT)
+        if HOST == "0.0.0.0" and (ip := _lan_ip()):
+            print(f"\n[rede] TV no mesmo Wi-Fi: http://{ip}:{PORT}\n", flush=True)
     uvicorn.run(app, host=HOST, port=PORT)

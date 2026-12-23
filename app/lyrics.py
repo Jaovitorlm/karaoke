@@ -1,4 +1,5 @@
 """Obtém letra sincronizada (.lrc): busca no LRCLIB; sem letra lá, transcreve com o Whisper."""
+import difflib
 import re
 import unicodedata
 from pathlib import Path
@@ -108,6 +109,41 @@ def auto_lrc(meta: dict, tol: float) -> tuple[str, str] | None:
     except Exception as e:                # LRCLIB fora do ar: segue para a transcrição, mas avisa
         print(f"[letra] busca no LRCLIB falhou ({type(e).__name__}: {e}); vai transcrever com o Whisper")
     return None
+
+
+def plain(text: str) -> str:
+    """A letra sem os tempos, um verso por linha."""
+    return "\n".join(l for l in (re.sub(r"\[[^\]]*\]", "", x).strip() for x in text.splitlines()) if l)
+
+
+def _tokens(text: str) -> list[str]:
+    s = unicodedata.normalize("NFKD", plain(text).lower())
+    return re.sub(r"[^a-z0-9'\s]", "", "".join(c for c in s if not unicodedata.combining(c))).split()
+
+
+def heard_fit(text: str, heard: list[str]) -> float:
+    """0 a 1: o quanto a letra bate, NA ORDEM, com as palavras ouvidas na gravação."""
+    words = _tokens(text)
+    if not words or not heard:
+        return 0.0
+    blocks = difflib.SequenceMatcher(None, words, heard, autojunk=False).get_matching_blocks()
+    return 2 * sum(b.size for b in blocks) / (len(words) + len(heard))
+
+
+def alternatives(meta: dict, current: str, heard: list[str], n: int = 2) -> list[str]:
+    """Letras do LRCLIB (mesmo artista e música, qualquer duração) que batem com o que é cantado
+    pelo menos tão bem quanto a atual, da melhor para a pior e sem os tempos. A duração cadastrada
+    lá engana: a mesma letra aparece com várias, copiada de uma edição para outra."""
+    artist, track = guess_artist_track(meta)
+    texts = {" ".join(_tokens(current)): plain(current)}
+    for x in get_json(f"{LRCLIB}/search", {"q": f"{artist or ''} {track}".strip()}):
+        if _same(x.get("trackName"), track) and (not artist or _same(x.get("artistName"), artist)):
+            t = plain(x.get("syncedLyrics") or x.get("plainLyrics") or "")
+            if t:
+                texts.setdefault(" ".join(_tokens(t)), t)
+    base = heard_fit(current, heard)
+    ranked = sorted(((heard_fit(t, heard), t) for t in texts.values()), key=lambda p: -p[0])
+    return [t for f, t in ranked if f >= base][:n]
 
 
 def _ts(t: float) -> str:

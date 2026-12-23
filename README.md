@@ -81,10 +81,11 @@ O servidor abre um endereço HTTPS pela internet (`https://….trycloudflare.com
 No PC, o botão **📱 QR code** mostra o endereço e o QR.
 
 - **TV**: abra o endereço no navegador da TV (ou de um Chromecast/Fire TV/notebook no HDMI). Aparece
-  a biblioteca (setas + OK do controle) e o QR code. Toca um único arquivo AAC de ~5 MB por música
+  a biblioteca em capas (setas + OK do controle; subindo da primeira linha, ← → trocam o gênero) e o QR code. Toca um único arquivo AAC de ~5 MB por música
   (`/api/songs/{id}/mix`), então roda em aparelho fraco.
-- **Celular**: quem lê o QR cai em `/celular.html`: toca em **Cantar** numa música da biblioteca (ela
-  abre na TV) ou busca e **adiciona** uma nova, que fica pronta para depois. Com algo tocando,
+- **Celular**: quem lê o QR cai em `/celular.html`: toca na capa de uma música da biblioteca (ela
+  abre na TV; com alguém cantando, pergunta se entra depois ou troca) ou busca, ouve a prévia
+  (`/api/clip`) e **adiciona** uma nova, que fica pronta para depois. Abre na aba Sertanejo; "Todas" é a última. Com algo tocando,
   aparecem os controles: pausar, parar, voz guia e atraso da letra (caixa Bluetooth/TV atrasam o som).
 - De fora do PC só dá para ver a biblioteca, buscar, adicionar e tocar na TV; excluir, reprocessar,
   editar letra e configurações ficam só no PC (`app/access.py`).
@@ -170,7 +171,8 @@ Cada resultado recebe uma pontuação a partir de:
 - presença do artista original;
 - **duração batendo com uma letra sincronizada da base**.
 
-Videoclipes, versões ao vivo e covers/remixes/karaokês ficam **ocultos** (um botão os mostra).
+Videoclipes, versões ao vivo e covers/remixes/karaokês ficam **ocultos** (um botão os mostra). Exceção:
+o ao vivo do próprio artista com letra sincronizada da mesma duração aparece como oficial.
 Se a sua busca já disser "ao vivo", "acústico" ou "remix", esse tipo deixa de ser penalizado.
 
 A duração não bloqueia mais nada: a letra é escolhida depois da separação — a sincronizada do

@@ -668,6 +668,11 @@ def _whisper_words(wav: Path) -> list[tuple]:
     return words
 
 
+def heard_words(song_dir: Path) -> list[tuple]:
+    """Palavras ouvidas na música, se já estiverem em cache (o align sempre deixa); senão []."""
+    return _whisper_words(song_dir / "lead.wav") if _cached(song_dir / "lead.wav", "whisper_words.json") else []
+
+
 def whisper_refine(song_dir: Path, result: list[dict], vmask: np.ndarray, on_line=None) -> int:
     """2ª opinião: o Whisper transcreve a música e as palavras ouvidas que casam com a letra dão
     os tempos dos versos que o CTC não reconheceu ou pôs fora de tempo. Devolve quantos mudaram."""

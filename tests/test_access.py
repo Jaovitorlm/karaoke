@@ -66,3 +66,9 @@ def test_escrita_vinda_de_outro_site_e_barrada():
     assert access.same_origin(request(method="GET", origin="https://outro.example"))
     assert not access.same_origin(request(method="POST", origin="https://outro.example"))
     assert not access.same_origin(request(method="DELETE", origin="https://outro.example"))
+
+
+def test_previa_no_celular():
+    assert access.allowed("/api/clip/ABHwqe1Y6vo", "GET", False)
+    assert not access.allowed("/api/clip/../settings", "GET", False)
+    assert not access.allowed("/api/preview/ABHwqe1Y6vo", "GET", False)

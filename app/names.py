@@ -19,6 +19,12 @@ def _key(s: str) -> str:
     return re.sub(r"[\W_]+", "", "".join(c for c in s if not unicodedata.combining(c)))
 
 
+def _same(a: str, b: str) -> bool:
+    """O mesmo artista? "Fred e Fabrício" = "Fred & Fabrício"."""
+    a, b = (_key(re.sub(r"\s+(e|and)\s+", " & ", x or "", flags=re.I)) for x in (a, b))
+    return bool(a) and a == b
+
+
 def _case(s: str) -> str:
     """TUDO MAIÚSCULO (com mais de uma palavra) ou tudo minúsculo → Iniciais Maiúsculas."""
     if s.islower() or (s.isupper() and " " in s):
@@ -31,15 +37,18 @@ def clean(meta: dict) -> dict:
     artist = (meta.get("artist") or "").strip()
     raw = unicodedata.normalize("NFKC", meta.get("track") or meta.get("title") or "")
     title = re.sub(r"\s+", " ", _NOISE.sub("", raw)).strip(" -–—|")
+    channel = _CHANNEL.sub("", meta.get("channel") or "").strip()
     parts = _DASH.split(title, maxsplit=1)
     if len(parts) == 2:
         left, right = (p.strip() for p in parts)
-        if not artist:                                   # "Artista - Música"
+        if not artist and _same(right, channel):         # "Música - Artista", no canal dele
+            artist, title = right, left
+        elif not artist:                                 # "Artista - Música"
             artist, title = left, right
-        elif _key(left) == _key(artist):                 # o artista repetido na frente
+        elif _same(left, artist):                 # o artista repetido na frente
             title = right
-        elif _key(right) == _key(artist):                # "Música - Artista"
+        elif _same(right, artist):                # "Música - Artista"
             title = left
     if not artist:
-        artist = _CHANNEL.sub("", meta.get("channel") or "").strip()
+        artist = channel
     return {"title": _case(title) or meta.get("title") or "", "artist": artist}

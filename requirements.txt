@@ -6,6 +6,9 @@ uvicorn[standard]>=0.30
 # é obrigatório para o YouTube liberar os formatos de áudio.
 yt-dlp[default]>=2025.11.12
 
+# Página do artista no YouTube Music (busca pelo nome do cantor), sem login
+ytmusicapi>=1.12
+
 # Separação de stems (modelos UVR/Roformer rodando localmente)
 # GPU NVIDIA: pip install "audio-separator[gpu]"   |  só CPU: "audio-separator[cpu]"
 audio-separator[gpu]>=0.30

@@ -10,10 +10,10 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #120e1c; col
 h1, .ln, #now b, #songs .t, #intro .what, #intro .count, #score .what, #score .num, #score .say, .ticket b, #corner b {
   font-family: "Bricolage Grotesque", "Segoe UI", Roboto, system-ui, sans-serif; }
 
-/* marca: a bolinha do karaokê + o nome */
+/* marca: o microfone do favicon.svg + o nome */
 .wordmark { margin: 0; font-size: 6vh; font-weight: 800; letter-spacing: -.03em; line-height: 1; }
-.wordmark i { display: inline-block; width: 2.6vh; height: 2.6vh; margin-right: 1.6vh; border-radius: 50%; background: #7db4ff;
-  box-shadow: 0 0 3vh rgba(125,180,255,.75); vertical-align: .3vh; }
+.wordmark i { display: inline-block; width: 1.3em; height: 1.3em; margin-right: .25em; vertical-align: -.3em;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='7 7 50 50'%3E%3Cg transform='rotate(45 32 32)' fill='%237db4ff'%3E%3Cpath d='M19 19a13 13 0 0 1 26 0z'/%3E%3Cpath d='M19.300 23.500h25.400a13 13 0 0 1-6.200 7.300h-13a13 13 0 0 1-6.200-7.300z'/%3E%3Cpath d='M25.500 35h13l-2.600 23a3 3 0 0 1-3 2.700h-1.800a3 3 0 0 1-3-2.700z'/%3E%3C/g%3E%3Ccircle cx='17' cy='17' r='7' fill='%23ff5c93'/%3E%3C/svg%3E") center / contain no-repeat; }
 
 /* ---------------- palco (tocando) ---------------- */
 #bg { position: absolute; top: -40px; left: -40px; right: -40px; bottom: -40px;
@@ -82,7 +82,7 @@ h1, .ln, #now b, #songs .t, #intro .what, #intro .count, #score .what, #score .n
   background: #120e1c;
   background: radial-gradient(ellipse 60vw 55vh at 62% -12vh, rgba(125,180,255,.16), transparent 70%),
     radial-gradient(ellipse 50vw 60vh at -6vw 108vh, rgba(255,92,147,.16), transparent 70%), #120e1c; }
-.home-left { width: 32%; padding-right: 4vw; box-sizing: border-box; }
+.home-left { width: 30%; padding-right: 3vw; box-sizing: border-box; }
 .home-left .wordmark { margin-bottom: 5vh; }
 /* o QR code como ingresso de papel: corpo com o código, picote, canhoto com a instrução */
 .ticket { position: relative; width: 40vh; background: #f7efe0; color: #1b1529; border-radius: 2.4vh; text-align: center;
@@ -96,25 +96,32 @@ h1, .ln, #now b, #songs .t, #intro .what, #intro .count, #score .what, #score .n
 .ticket span { display: block; font-size: 2vh; margin-top: .8vh; color: rgba(27,21,41,.7); }
 
 .home-right { -webkit-box-flex: 1; flex: 1; min-width: 0; display: -webkit-box; display: flex; -webkit-box-orient: vertical; flex-direction: column; }
-#genres { white-space: nowrap; overflow: hidden; margin-bottom: 2.2vh; min-height: 1px; }
+#genres { position: relative; white-space: nowrap; overflow: hidden; margin: 0 1vh 1vh; padding: .8vh; min-height: 1px; }
 #genres button { font-family: inherit; font-size: 2.3vh; font-weight: 600; padding: 1vh 2.4vh; margin-right: 1vh; border-radius: 4vh;
   border: .25vh solid rgba(245,240,255,.16); background: transparent; color: rgba(245,240,255,.65); cursor: pointer; }
 #genres button.on { background: #f5f0ff; border-color: #f5f0ff; color: #120e1c; }
-#songs { list-style: none; margin: 0; padding: .6vh 1vh .6vh .6vh; -webkit-box-flex: 1; flex: 1; overflow-y: auto; }
+#genres.focus button.on { background: #7db4ff; border-color: #7db4ff; color: #061a36; box-shadow: 0 0 0 .6vh rgba(125,180,255,.35); }
+/* capas em quadrados, 4 por linha (COLS no tv.js). O quadrado vem do padding de 100% */
+#songs { position: relative; list-style: none; margin: 0; padding: 1vh; -webkit-box-flex: 1; flex: 1; min-height: 0; overflow-y: auto; font-size: 0; }
 #songs::-webkit-scrollbar { width: 0; }
-#songs li { position: relative; display: -webkit-box; display: flex; -webkit-box-align: center; align-items: center;
-  border-radius: 2vh; padding: 1.2vh 2vh 1.2vh 1.4vh; margin-bottom: .6vh; cursor: pointer;
-  -webkit-transition: background .15s, -webkit-transform .15s; transition: background .15s, transform .15s; }
-/* a escolhida sob o holofote: fundo aceso, borda azul e um passo à frente */
-#songs li.sel { background: rgba(125,180,255,.14); box-shadow: inset 0 0 0 .35vh #7db4ff;
-  -webkit-transform: translateX(1vh); transform: translateX(1vh); }
-#songs li.busy { opacity: .55; cursor: default; }
-#songs img { width: 9vh; height: 9vh; object-fit: cover; border-radius: 1.2vh; margin-right: 2.2vh; background: #000; }
-#songs .txt { -webkit-box-flex: 1; flex: 1; min-width: 0; }
-#songs .t { font-size: 3.2vh; font-weight: 700; letter-spacing: -.01em; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#songs li.sel .t { color: #b5d4ff; }
-#songs .s { font-size: 2.1vh; color: rgba(245,240,255,.6); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#songs .empty { font-size: 3vh; color: rgba(245,240,255,.6); cursor: default; padding: 6vh 0; }
+#songs li { position: relative; display: inline-block; vertical-align: top; width: 25%; padding: .9vh; box-sizing: border-box; cursor: pointer; }
+#songs .pic { position: relative; width: 100%; padding-bottom: 100%; border-radius: 2vh; overflow: hidden; background: #261e38;
+  -webkit-transition: -webkit-transform .15s; transition: transform .15s; }
+#songs img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; }
+#songs .txt { position: absolute; left: 0; right: 0; bottom: 0; padding: 7vh 1.6vh 1.4vh; color: #fff;
+  background: linear-gradient(to top, rgba(0,0,0,.92), rgba(0,0,0,.75) 55%, transparent); }
+#songs .t { font-size: 2.7vh; font-weight: 700; letter-spacing: -.01em; line-height: 1.15; max-height: 2.3em; overflow: hidden;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+#songs .s { font-size: 2vh; line-height: 1.3; color: rgba(255,255,255,.78); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#songs .state { position: absolute; top: 1vh; left: 1vh; right: 1vh; padding: .7vh 1.1vh; border-radius: 1.1vh; background: rgba(0,0,0,.86);
+  font-size: 1.8vh; line-height: 1.3; font-weight: 600; color: #f5f0ff; }
+#songs li.busy { cursor: default; }
+#songs li.busy img { opacity: .35; }
+/* a escolhida sob o holofote: cresce e ganha a borda azul (por cima da foto) */
+#songs li.sel { z-index: 2; }
+#songs li.sel .pic { -webkit-transform: scale(1.06); transform: scale(1.06); box-shadow: 0 0 4vh rgba(125,180,255,.55); }
+#songs li.sel .pic:after { content: ""; position: absolute; top: 0; left: 0; right: 0; bottom: 0; border: .7vh solid #7db4ff; border-radius: 2vh; }
+#songs .empty { display: block; width: 100%; font-size: 3vh; color: rgba(245,240,255,.6); cursor: default; padding: 6vh 1vh; }
 
 /* ---------------- apresentação ---------------- */
 #intro { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: rgba(18,14,28,.93); text-align: center;
@@ -128,6 +135,7 @@ h1, .ln, #now b, #songs .t, #intro .what, #intro .count, #score .what, #score .n
   background: rgba(18,14,28,.94);
   background: radial-gradient(ellipse 55vw 60vh at 50% 52%, rgba(125,180,255,.14), transparent 70%), rgba(18,14,28,.94);
   display: -webkit-box; display: flex; -webkit-box-orient: vertical; flex-direction: column; -webkit-box-pack: center; justify-content: center; }
+#confetti { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
 #score .what { font-size: 4.6vh; font-weight: 700; letter-spacing: -.02em; color: rgba(245,240,255,.8); margin: 0 6vw 2vh; }
 #score .label { font-size: 2.8vh; font-weight: 600; color: rgba(245,240,255,.5); }
 #score .num { font-size: 34vh; font-weight: 800; letter-spacing: -.05em; line-height: 1.05; color: #f5f0ff; -webkit-transition: color .3s; transition: color .3s; }
@@ -143,7 +151,6 @@ h1, .ln, #now b, #songs .t, #intro .what, #intro .count, #score .what, #score .n
   background: radial-gradient(ellipse 60vw 60vh at 50% -10vh, rgba(125,180,255,.2), transparent 70%), #120e1c;
   display: -webkit-box; display: flex; -webkit-box-orient: vertical; flex-direction: column; -webkit-box-pack: center; justify-content: center; -webkit-box-align: center; align-items: center; }
 #unlock .wordmark { font-size: 11vh; margin-bottom: 6vh; }
-#unlock .wordmark i { width: 4.6vh; height: 4.6vh; margin-right: 2.6vh; vertical-align: .6vh; }
 #unlock button { font-family: inherit; font-size: 3.8vh; font-weight: 700; line-height: 1; padding: 2.8vh 7vh; border: 0; border-radius: 6vh;
   background: #7db4ff; color: #061a36; cursor: pointer; box-shadow: 0 0 0 0 rgba(125,180,255,.4); }
 #unlock button:focus { outline: 0; box-shadow: 0 0 0 1.2vh rgba(125,180,255,.25); }

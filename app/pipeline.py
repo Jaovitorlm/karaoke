@@ -11,7 +11,7 @@ import time
 import traceback
 from pathlib import Path
 
-from . import aligner, audio_fx, genre, lyrics, mvsep, names, pitch, separation, settings, youtube
+from . import aligner, audio_fx, covers, genre, lyrics, mvsep, names, pitch, separation, settings, youtube
 from .config import DURATION_TOL, LIBRARY, STEMS
 from .events import bus
 
@@ -53,6 +53,20 @@ def list_songs() -> list[dict]:
 
 def stems_ready(d: Path) -> bool:
     return all((d / f"{s}.wav").exists() for s in STEMS)
+
+
+MISFIT = 0.3        # fração de versos ruins a partir da qual a letra do LRCLIB não é desta gravação
+
+
+def misfit(lines: list[dict]) -> float:
+    """Fração dos versos que não encaixaram na voz: sem confiança ou espremidos (menos de 0,1 s por
+    palavra). Letra certa fica abaixo de 0,2; a de outra gravação da mesma música passa de 0,4."""
+    bad = sum(l["conf"] < 0.15 or l["end"] - l["start"] < 0.1 * max(3, len(l["words"])) for l in lines)
+    return bad / len(lines) if lines else 0.0
+
+
+TRY_OTHER = 0.15    # a partir daqui vale testar outra letra do LRCLIB (é rápido: a voz já foi analisada)
+MIN_GAIN = 0.05     # e a nova só entra se melhorar pelo menos isto
 
 
 class Cancelled(Exception):
@@ -194,7 +208,22 @@ class Pipeline:
             meta.update(names.clean(meta))        # nome e artista já no formato da biblioteca
         save(meta)
         self._enqueue(vid)
+        if meta.get("artist") and "genre" not in meta:     # já entra na aba certa, sem esperar o preparo
+            threading.Thread(target=self._early_genre, args=(dict(meta),), daemon=True).start()
         return meta
+
+    def _early_genre(self, meta: dict) -> None:
+        try:
+            g = genre.detect(meta, list_songs())
+        except Exception:
+            return                                    # o palpite do fim do preparo tenta de novo
+        with self._lock:
+            now = self.live.get(meta["id"]) or load(meta["id"])
+            if not g or not now or "genre" in now:    # não achou, foi excluída ou já escolheram
+                return
+            now["genre"] = g
+            save(now)
+        bus.publish({"type": "status", "id": meta["id"], "status": now["status"]})
 
     def update(self, song_id: str, **fields) -> dict:
         """Altera campos do song.json. Se a música está sendo processada, altera o meta que o
@@ -307,6 +336,23 @@ class Pipeline:
             return
         save(meta)
 
+    def guess_cover(self, meta: dict) -> None:
+        """Troca sozinho a foto ruim do YouTube pela capa oficial. Nunca mexe em capa já escolhida."""
+        if meta.get("cover") or meta.get("cover_checked"):
+            return
+        try:
+            url = covers.auto(meta)
+        except Exception as e:                    # sem internet etc.: tenta de novo na próxima vez
+            print(f"[capa] {meta['id']}: {e}")
+            return
+        with self._lock:                          # a música pode estar em uso ou ter ganhado capa à mão
+            m = self.live.get(meta["id"]) or load(meta["id"])
+            if m and not m.get("cover"):
+                m["cover_checked"] = True
+                if url:
+                    m["cover"] = url
+                save(m)
+
     def backfill_genres(self) -> None:
         """Músicas antigas, sem gênero: preenche em segundo plano ao iniciar."""
         def run():
@@ -317,6 +363,9 @@ class Pipeline:
                     except Exception:
                         return                    # sem internet: fica para a próxima
                     self.update(m["id"], genre=g)
+            for m in list_songs():
+                if m["status"] == "ready":
+                    self.guess_cover(m)
             bus.publish({"type": "status", "id": "", "status": "genres"})
         threading.Thread(target=run, daemon=True).start()
 
@@ -506,6 +555,55 @@ class Pipeline:
         """Escolha do usuário depois de uma falha do MVSEP: separar nesta máquina."""
         return self._requeue(song_id, force_local=True, mvsep_failed=False, error=None)
 
+    def _other_edition(self, meta: dict, d: Path, data: dict) -> dict:
+        """A letra pode ser de outra edição da música (intro mais longa, estrofe a mais). Testa as
+        que mais batem com o que é cantado, sincronizando só pela voz, e fica com a melhor."""
+        names_ = ("lyrics.lrc", "lyrics.json", "lyrics.words.lrc")
+        keep = {n: (d / n).read_bytes() for n in names_ if (d / n).exists()}
+        try:
+            heard = [w[0] for w in aligner.heard_words(d)]
+            for text in lyrics.alternatives(meta, (d / "lyrics.lrc").read_text(encoding="utf-8"), heard):
+                (d / "lyrics.lrc").write_text(text, encoding="utf-8")
+                with self.gpu:
+                    try:
+                        new = aligner.align(d)
+                    finally:
+                        aligner.unload()
+                if misfit(new["lines"]) <= misfit(data["lines"]) - MIN_GAIN:
+                    data, keep = new, {n: (d / n).read_bytes() for n in names_}
+                    print(f"[letra] {meta['id']}: outra edição encaixou melhor na voz")
+        except Exception:
+            traceback.print_exc()
+        for n, content in keep.items():
+            (d / n).write_bytes(content)
+        return data
+
+    def _swap_misfit(self, meta: dict, d: Path, data: dict, on_line) -> dict:
+        """A letra do LRCLIB não encaixou (outra versão, refrões a mais): tenta a transcrição da voz
+        e fica com a que encaixar melhor."""
+        names_ = ("lyrics.lrc", "lyrics.json", "lyrics.words.lrc")
+        old = {n: (d / n).read_bytes() for n in names_ if (d / n).exists()}
+        try:
+            with self.gpu:
+                text, quality = lyrics.transcribe_lrc(d / "lead.wav", with_quality=True)
+                if text.strip() and quality["ok"]:
+                    (d / "lyrics.lrc").write_text(text, encoding="utf-8")
+                    try:
+                        new = aligner.align(d, on_line)
+                    finally:
+                        aligner.unload()
+                    if misfit(new["lines"]) < misfit(data["lines"]):
+                        print(f"[letra] {meta['id']}: a do LRCLIB não encaixava; ficou a transcrição da voz")
+                        meta.update(lyrics_source="whisper", lyrics_quality=quality, needs_lyrics=False)
+                        return new
+        except Cancelled:
+            raise
+        except Exception:
+            traceback.print_exc()
+        for n, content in old.items():
+            (d / n).write_bytes(content)
+        return data
+
     def _process(self, meta: dict) -> None:
         d = song_dir(meta["id"])
 
@@ -568,6 +666,10 @@ class Pipeline:
                     data = aligner.align(d, on_line)
                 finally:
                     aligner.unload()
+            if str(meta.get("lyrics_source")).startswith("lrclib") and misfit(data["lines"]) >= TRY_OTHER:
+                data = self._other_edition(meta, d, data)
+                if misfit(data["lines"]) >= MISFIT:
+                    data = self._swap_misfit(meta, d, data, on_line)
             confs = [l["conf"] for l in data["lines"]]
             meta["align_conf"] = round(sum(confs) / len(confs), 3) if confs else 0
             if meta.get("lyrics_source") != "whisper":   # whisper: mantém a decisão da qualidade
@@ -580,6 +682,7 @@ class Pipeline:
 
         if "genre" not in meta:
             self.guess_genre(meta)
+        self.guess_cover(meta)
 
         try:            # áudio leve da TV/celular já pronto quando a música é escolhida
             audio_fx.mix(d, "guide")             # a TV começa com a voz guia ligada

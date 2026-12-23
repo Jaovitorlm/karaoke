@@ -1,13 +1,16 @@
 """Busca (priorizando áudio oficial / Topic) e download de áudio do YouTube via yt-dlp."""
 import re
+import threading
+import time
 import unicodedata
 import urllib.parse
-from concurrent.futures import ThreadPoolExecutor
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 
 import yt_dlp
 
-from . import lyrics
+from . import lyrics, names
 from .config import COOKIES_BROWSER, COOKIES_FILE, DURATION_TOL, MAX_SECONDS
 
 _ID_RE = re.compile(r"(?:v=|youtu\.be/|shorts/|embed/|live/)([\w-]{11})")
@@ -64,6 +67,7 @@ KINDS = [
 ]
 KIND_SCORE = {"track": 60, "official_audio": 45, "lyric_video": 20, "unknown": 10,
               "live": -40, "video": -50, "other_version": -80}
+OFFICIAL_LIVE_SCORE = 45
 HIDDEN_KINDS = {"video", "live", "other_version"}
 
 
@@ -146,7 +150,6 @@ _BROWSER = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit
 
 def _plays_now(url: str) -> bool:
     """O link responde a um pedido como o do <audio> do navegador?"""
-    import urllib.request
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers=_BROWSER), timeout=10) as r:
             return r.status in (200, 206)
@@ -161,7 +164,6 @@ def audio_url(vid: str) -> str:
     O YouTube entrega vários links de áudio para o mesmo vídeo, e os de melhor qualidade são
     recusados (403) nos primeiros segundos — é o tempo do anúncio, que o download espera e a
     prévia não pode. Por isso testa do melhor para o pior e devolve o primeiro que toca agora."""
-    import time
     hit = _audio_cache.get(vid)
     if hit and time.time() - hit[0] < 3 * 3600:
         return hit[1]
@@ -180,15 +182,68 @@ def audio_url(vid: str) -> str:
     raise RuntimeError("O YouTube não liberou nenhum link de áudio para a prévia.")
 
 
+CLIP_BYTES = 750_000                    # ~45 s de áudio a 128 kbps
+_clips: dict[str, bytes] = {}           # últimas prévias, na memória
+_clip_lock = threading.Semaphore(2)     # vários celulares pedindo: 2 por vez, para o YouTube não bloquear
+
+
+def clip(vid: str) -> bytes:
+    """Começo do áudio, para a prévia no celular (o link de audio_url só abre no IP deste PC)."""
+    with _clip_lock:
+        if vid not in _clips:
+            for tries in range(3):           # recusado (403) nos primeiros segundos: pede outro link
+                try:
+                    req = urllib.request.Request(audio_url(vid),
+                                                 headers={**_BROWSER, "Range": f"bytes=0-{CLIP_BYTES - 1}"})
+                    with urllib.request.urlopen(req, timeout=15) as r:
+                        data = r.read(CLIP_BYTES)
+                    break
+                except BotCheck:             # insistir só piora o bloqueio
+                    raise
+                except Exception:
+                    _audio_cache.pop(vid, None)
+                    if tries == 2:
+                        raise
+                    time.sleep(1.5)
+            while len(_clips) >= 30:
+                _clips.pop(next(iter(_clips)))
+            _clips[vid] = data
+        return _clips[vid]
+
+
 def _music_search(query: str, limit: int) -> list[dict]:
-    """Aba 'Músicas' do YouTube Music: só faixas de áudio (as versões 'Topic')."""
-    url = "https://music.youtube.com/search?q=" + urllib.parse.quote(query) + "#songs"
-    with yt_dlp.YoutubeDL({**_BASE, "extract_flat": True, "playlistend": limit}) as ydl:
-        info = ydl.extract_info(url, download=False)
-    ids = [e["id"] for e in (info.get("entries") or [])[:limit] if e and e.get("id")]
-    with ThreadPoolExecutor(3) as ex:     # a listagem não traz duração/artista (3 por vez, com cache)
-        items = list(ex.map(lambda i: _safe(probe, i), ids))
-    return [dict(x, from_music=True) for x in items if x]
+    """Aba 'Músicas' do YouTube Music: só faixas de áudio (as versões 'Topic'). Um pedido só: abrir a
+    página de cada vídeo para saber a duração fazia o YouTube pedir verificação anti-robô."""
+    return [_track(t) for t in _music().search(query, filter="songs", limit=limit)[:limit] if t.get("videoId")]
+
+
+def _track(t: dict, artist: str = "") -> dict:
+    """Faixa do YouTube Music no formato dos resultados."""
+    who = ((t.get("artists") or [{}])[0].get("name") or artist).strip()
+    return {"id": t["videoId"], "title": t.get("title") or "", "track": t.get("title") or "", "artist": who,
+            "channel": who, "duration": t.get("duration_seconds") or 0, "from_music": True}
+
+
+_VERSION = re.compile(r"\s+(ao vivo|live|acustico|acoustic)( (em|in|at|no|na) .*)?$")
+
+
+def match_lyrics(r: dict, lrc: list[dict]) -> dict | None:
+    """A letra sincronizada do LRCLIB que serve neste vídeo: nome no título e duração ± DURATION_TOL.
+    O "(Ao Vivo)" do nome cadastrado lá não conta (o vídeo nem sempre repete); quem separa uma
+    gravação da outra é a duração. `same_artist`: o artista da letra aparece no vídeo."""
+    dur, title = r.get("duration") or 0, _norm(r.get("title"))
+    who = f" {_norm(' '.join(str(r.get(k) or '') for k in ('title', 'channel', 'artist')))} "
+    who = who.replace(" e ", " ")                       # "Hugo e Guilherme" = "Hugo & Guilherme"
+    found = []
+    for c in lrc:
+        track = _VERSION.sub("", _norm(c["track"]))
+        diff = abs(c["duration"] - dur)
+        if not (dur and track and track in title and diff <= DURATION_TOL):
+            continue
+        artist = _norm(c.get("artist")).replace(" e ", " ")
+        found.append({"diff": round(diff, 1), "duration": c["duration"], "artist": c.get("artist"),
+                      "track": c["track"], "same_artist": bool(artist) and f" {artist} " in who})
+    return min(found, key=lambda m: (not m["same_artist"], m["diff"]), default=None)
 
 
 def _safe(fn, *a):
@@ -271,8 +326,94 @@ def search_synced(query: str, max_songs: int = 6, per_song: int = 8) -> dict:
     return {"results": results, "unmatched": unmatched, "lyrics_songs": len(groups)}
 
 
-# ----------------------------------------------------------------------------- busca ampla (sem garantia)
+# ----------------------------------------------------------------------------- busca por artista
+SONG_SECONDS = (60, 600)        # fora disso é DVD inteiro, coletânea, trecho... não aparece na busca
+_ytm = None
+_ytm_lock = threading.Lock()
+
+
+def _music():
+    """Cliente do YouTube Music (sem login), criado na primeira busca."""
+    global _ytm
+    with _ytm_lock:
+        if _ytm is None:
+            from ytmusicapi import YTMusic
+            _ytm = YTMusic(language="pt", location="BR")
+        return _ytm
+
+
+def _words(s: str) -> set[str]:
+    return set(_norm(s).split()) - {"e", "and"}
+
+
+def is_artist(query: str, top: dict | None) -> str | None:
+    """Id do artista se a busca é o nome dele: é o "melhor resultado" do YouTube Music (ou seja,
+    alguém conhecido) e tudo o que foi digitado faz parte do nome. "Evidências" dá música, não artista."""
+    if not top or top.get("category") != "Top result" or top.get("resultType") != "artist":
+        return None
+    artists = top.get("artists") or [{}]
+    name = top.get("artist") or artists[0].get("name") or ""
+    q = _words(query)
+    return (top.get("browseId") or artists[0].get("id")) if q and q <= _words(name) else None
+
+
+def artist_songs(query: str, limit: int = 20) -> dict | None:
+    """{"name", "songs"}: as faixas oficiais do artista buscado, das mais ouvidas para as menos.
+    None se a busca não é o nome de um artista."""
+    ytm = _music()
+    channel = is_artist(query, next(iter(ytm.search(query, limit=3)), None))
+    if not channel:
+        return None
+    page = ytm.get_artist(channel)
+    name = (page.get("name") or "").strip()
+    listing = (page.get("songs") or {}).get("browseId")
+    if not listing:
+        return None
+    own, guest, seen = [], [], set()
+    for t in ytm.get_playlist(listing, limit=100)["tracks"]:
+        if not t.get("videoId"):
+            continue
+        t = _track(t, name)
+        base = _VERSION.sub("", _norm(t["title"]))       # a mesma música em outro disco: fica a mais ouvida
+        if not SONG_SECONDS[0] <= t["duration"] <= SONG_SECONDS[1] or base in seen:
+            continue
+        seen.add(base)
+        (own if _words(t["artist"]) == _words(name) else guest).append(t)
+    songs = (own + guest)[:limit]                        # as dele antes das participações
+    return {"name": name, "songs": songs} if songs else None
+
+
+def _lyrics_for(songs: list[dict], budget: float = 4) -> list[dict | None]:
+    """Letra sincronizada de cada música. O que a base não responder a tempo fica sem o selo."""
+    ex = ThreadPoolExecutor(8)
+    jobs = [ex.submit(_safe, lyrics.lrclib_search,
+                      {"artist_name": s["artist"], "track_name": _VERSION.sub("", _norm(s["title"]))}) for s in songs]
+    wait(jobs, timeout=budget)
+    ex.shutdown(wait=False, cancel_futures=True)
+    return [match_lyrics(s, j.result() or []) if j.done() and not j.cancelled() else None
+            for s, j in zip(songs, jobs)]
+
+
+def _card(r: dict) -> dict:
+    """Campos que as telas mostram: link, foto e o nome já sem o artista na frente."""
+    c = names.clean(r)
+    return {**r, "name": c["title"], "by": c["artist"], "url": f"https://www.youtube.com/watch?v={r['id']}",
+            "thumbnail": f"https://i.ytimg.com/vi/{r['id']}/mqdefault.jpg"}
+
+
 def search(query: str, limit: int = 12) -> dict:
+    """Nome de artista conhecido: as músicas oficiais dele. Qualquer outra coisa: a busca por música."""
+    page = _safe(artist_songs, query)
+    if not page:
+        return search_songs(query, limit)
+    found = _lyrics_for(page["songs"])
+    return {"artist": page["name"], "lyrics_candidates": sum(bool(m) for m in found),
+            "results": [_card({**s, "kind": "track", "hidden": False, "lyrics_match": m})
+                        for s, m in zip(page["songs"], found)]}
+
+
+# ----------------------------------------------------------------------------- busca ampla (sem garantia)
+def search_songs(query: str, limit: int = 12) -> dict:
     with ThreadPoolExecutor(3) as ex:
         f_music = ex.submit(_safe, _music_search, query, 4)
         f_yt = ex.submit(_yt_search, query, limit)
@@ -287,8 +428,8 @@ def search(query: str, limit: int = 12) -> dict:
 
     merged: dict[str, dict] = {}
     for rank, r in enumerate(music + yt):
-        if r["id"] in merged:
-            continue
+        if r["id"] in merged or not SONG_SECONDS[0] <= (r.get("duration") or 0) <= SONG_SECONDS[1]:
+            continue            # DVD de 1 h, trecho curto, transmissão ou canal (sem duração)
         r["rank"] = rank
         merged[r["id"]] = r
 
@@ -296,21 +437,14 @@ def search(query: str, limit: int = 12) -> dict:
     for r in merged.values():
         r["kind"] = classify(r, query)
         rel = relevance(r, query)
-        score = KIND_SCORE[r["kind"]] - r.pop("rank") * 1.5 + 50 * rel
+        best = match_lyrics(r, lrc)
+        # Muita música (sertanejo, principalmente) só foi lançada ao vivo: gravação do próprio artista
+        # com letra sincronizada da mesma duração vale como oficial, não fica escondida.
+        official_live = r["kind"] == "live" and bool(best and best["same_artist"])
+        score = (OFFICIAL_LIVE_SCORE if official_live else KIND_SCORE[r["kind"]]) - r.pop("rank") * 1.5 + 50 * rel
         if rel < 0.6:          # ex.: outra música do mesmo artista vinda do YouTube Music
             score -= 60
-        dur = r.get("duration") or 0
-        if dur and not 60 <= dur <= 600:
-            score -= 30
         # Bônus: existe letra sincronizada com essa duração e o título bate.
-        title = _norm(r.get("title"))
-        best = None
-        for c in lrc:
-            if _norm(c["track"]) and _norm(c["track"]) in title and dur:
-                diff = abs(c["duration"] - dur)
-                if diff <= DURATION_TOL and (best is None or diff < best["diff"]):
-                    best = {"diff": round(diff, 1), "duration": c["duration"],
-                            "artist": c["artist"], "track": c["track"]}
         if best:
             score += 40
         elif lrc:
@@ -322,10 +456,8 @@ def search(query: str, limit: int = 12) -> dict:
             score += 30
         r["lyrics_match"] = best
         r["score"] = round(score, 1)
-        r["hidden"] = r["kind"] in HIDDEN_KINDS
-        r["url"] = f"https://www.youtube.com/watch?v={r['id']}"
-        r["thumbnail"] = f"https://i.ytimg.com/vi/{r['id']}/mqdefault.jpg"
-        results.append(r)
+        r["hidden"] = r["kind"] in HIDDEN_KINDS and not official_live
+        results.append(_card(r))
 
     results.sort(key=lambda r: -r["score"])
     return {"results": results, "lyrics_candidates": len(lrc)}
